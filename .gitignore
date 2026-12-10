@@ -1,0 +1,4 @@
+# personal run history, rebuilt from the game log on each PC
+data/history.json
+__pycache__/
+*.pyc

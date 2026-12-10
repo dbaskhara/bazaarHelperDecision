@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bazaar Run Helper</title>
+<style>
+  :root { --bg:#15171a; --panel:#1e2125; --panel2:#262a2f; --line:#353a41; --text:#eceef0; --dim:#a3abb5; --accent:#6cb6ff; --good:#6fd08a; --bad:#ff8272; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:10px 16px; background:var(--panel); position:sticky; top:0; z-index:6; }
+  header h1 { font-size:16px; font-weight:600; margin:0 14px 0 0; }
+  button, select, input { font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 12px; }
+  button { cursor:pointer; } button:hover { border-color:var(--accent); }
+  input:focus, select:focus, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  header button { background:transparent; border-color:transparent; color:var(--dim); }
+  header button.on { background:var(--panel2); color:var(--text); border-color:var(--line); font-weight:600; }
+  .hero { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-top:1px solid var(--line); border-bottom:1px solid var(--line); position:sticky; top:55px; z-index:5; }
+  #status { font-size:18px; font-weight:600; margin-right:auto; display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+  #status small { font-size:14px; font-weight:400; color:var(--dim); }
+  .dot { width:10px; height:10px; border-radius:50%; background:#6b727c; flex:none; }
+  .dot.live { background:var(--good); box-shadow:0 0 8px var(--good); }
+  .hero label { color:var(--dim); display:flex; align-items:center; gap:8px; }
+  .hero button.on { background:var(--accent); color:#0b1622; border-color:var(--accent); font-weight:600; }
+  main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; padding:14px 16px 40px; max-width:1500px; margin:0 auto; align-items:start; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px 16px; min-width:0; }
+  section.wide { grid-column:1 / -1; }
+  #tab-run { grid-template-columns:330px minmax(0,1fr); }
+  #tab-run .side { position:sticky; top:118px; max-height:calc(100vh - 132px); overflow:auto; }
+  #tab-run .work { min-width:0; }
+  .views { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .views button { background:var(--panel); border:1px solid var(--line); color:var(--dim); padding:7px 14px; border-radius:999px; font-size:14px; position:relative; }
+  .views button.on { background:var(--accent); border-color:var(--accent); color:#0b1622; font-weight:600; }
+  .views button.live::after { content:''; position:absolute; top:-3px; right:-3px; width:9px; height:9px; border-radius:50%; background:var(--good); }
+  .view { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start; }
+  @media (max-width:1150px) { .view { grid-template-columns:1fr; } }
+  @media (max-width:900px) { #tab-run { grid-template-columns:1fr; } #tab-run .side { position:static; max-height:none; } }
+  h2 { font-size:17px; font-weight:600; margin:0 0 2px; }
+  .hint { color:var(--dim); font-size:13.5px; margin:0 0 12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { display:inline-flex; align-items:center; gap:8px; padding:3px 10px 3px 3px; border-radius:8px; background:var(--panel2); border:1px solid var(--line); white-space:nowrap; }
+  .chip.own { background:#1f3a2a; border-color:#3f7a55; }
+  .chip.stash { background:var(--panel2); border-style:dashed; border-color:#7b838d; }
+  .chip.miss { color:var(--dim); }
+  .chip .x { cursor:pointer; color:var(--dim); font-weight:700; padding:0 2px; } .chip .x:hover { color:var(--bad); }
+  .pic { flex:none; object-fit:cover; border-radius:5px; border:2px solid #888; background:#111; }
+  .pic.sm { height:30px; width:auto; max-width:60px; }
+  .pic.lg { height:84px; width:auto; max-width:168px; border-width:3px; border-radius:8px; }
+  .pic.none { display:inline-flex; align-items:center; justify-content:center; color:var(--dim); font-weight:700; }
+  .pic.none.sm { width:30px; } .pic.none.lg { width:84px; font-size:28px; }
+  .pic.Bronze { border-color:#c98554; } .pic.Silver { border-color:#c3ccd6; } .pic.Gold { border-color:#f0c23e; }
+  .pic.Diamond { border-color:#6fd9ee; } .pic.Legendary { border-color:#ff7a5c; }
+  .picker { position:relative; margin-bottom:12px; }
+  .picker input { width:100%; padding:10px 12px; background:var(--bg); }
+  .drop { position:absolute; left:0; right:0; top:calc(100% + 4px); background:var(--panel2); border:1px solid var(--accent); border-radius:8px; z-index:10; max-height:320px; overflow:auto; }
+  .drop div { padding:7px 12px; cursor:pointer; display:flex; justify-content:space-between; gap:10px; }
+  .drop div.sel, .drop div:hover { background:#34404d; }
+  .drop small { color:var(--dim); }
+  .rank { display:grid; gap:8px; }
+  .card { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:6px 12px; padding:10px 12px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; }
+  .card.best { border-color:var(--good); background:#1f3a2a; }
+  .card .art { grid-area:1 / 1 / 3 / 2; } .card .head { grid-area:1 / 2; } .card .score { grid-area:1 / 3; text-align:right; } .card .body { grid-area:2 / 2 / 3 / -1; }
+  .card .name { font-size:17px; font-weight:600; margin-right:8px; }
+  .card .score b { font-size:22px; line-height:1; display:block; font-variant-numeric:tabular-nums; }
+  .card .score .x { cursor:pointer; color:var(--dim); font-size:13px; margin-top:4px; } .card .score .x:hover { color:var(--bad); text-decoration:underline; }
+  .tierb { display:inline-block; font-size:12px; font-weight:700; padding:1px 8px; border-radius:6px; margin-right:6px; background:#4a515a; color:#fff; vertical-align:2px; }
+  .tS { background:#f0933a; color:#1c1206; } .tA { background:#eccb3f; color:#1c1806; } .tB { background:#8fcf6a; color:#0e1c08; }
+  .pick { background:var(--good); color:#08200f; }
+  .meta { color:var(--dim); font-size:13px; }
+  .why { margin:0; padding-left:18px; } .why li { margin:1px 0; }
+  .text { color:var(--dim); font-size:13.5px; margin-top:6px; }
+  .build { border-top:1px solid var(--line); padding:12px 0 4px; } .build:first-of-type { border-top:0; padding-top:0; }
+  .build h3 { margin:0 0 6px; font-size:16px; font-weight:600; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .build h3 a { font-size:13px; font-weight:400; }
+  .bar { height:8px; background:var(--bg); border-radius:4px; width:90px; display:inline-block; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--good); }
+  .lab { color:var(--dim); font-size:13px; margin:8px 0 4px; }
+  table { border-collapse:collapse; width:100%; } th, td { text-align:left; padding:7px 12px 7px 0; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:500; font-size:13px; } td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .victory { color:var(--good); } .defeat { color:var(--bad); }
+  .empty { color:var(--dim); }
+  #tip { position:fixed; z-index:50; width:340px; max-width:calc(100vw - 16px); background:#0f1113; border:1px solid var(--accent); border-radius:10px; padding:12px; box-shadow:0 8px 28px rgba(0,0,0,.6); pointer-events:none; }
+  .tiphead { display:flex; gap:12px; align-items:flex-start; }
+  .tipname { font-size:17px; font-weight:600; }
+  .tiptext { margin:10px 0 0; padding-left:18px; } .tiptext li { margin:3px 0; }
+  .tipfoot { margin-top:8px; border-top:1px solid var(--line); padding-top:6px; }
+  [data-tip] { cursor:help; }
+  .filters { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; } .filters input { flex:1; min-width:220px; background:var(--bg); padding:10px 12px; }
+  .mons { display:grid; grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); gap:10px; }
+  @media (max-width:520px) { .mons { grid-template-columns:1fr; } }
+  .mon { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 12px; padding:10px 12px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; }
+  .mon > img, .mon > .noimg { grid-row:1 / span 2; width:92px; height:92px; object-fit:cover; border-radius:8px; border:2px solid var(--line); background:#111; }
+  .mon .name { font-size:17px; font-weight:600; }
+  .mon .stats { display:flex; flex-wrap:wrap; gap:4px 14px; color:var(--dim); font-size:13.5px; } .mon .stats b { color:var(--text); font-weight:600; }
+  .mon .hp b { color:var(--good); }
+  .mon .rows { grid-column:2; }
+  .enchtag { font-size:11.5px; font-weight:700; color:#0b1622; background:var(--accent); border-radius:5px; padding:0 5px; }
+  #fight { border-color:var(--bad); }
+  .stop { padding:10px 12px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px 12px; align-content:start; }
+  .stop.best { border-color:var(--good); background:#1f3a2a; }
+  .stop .name { font-size:17px; font-weight:600; margin-right:8px; }
+  .stop .art { grid-row:1 / span 2; } .stop .rows { grid-column:2 / -1; }
+  .stop .x { cursor:pointer; color:var(--dim); font-size:13px; } .stop .x:hover { color:var(--bad); text-decoration:underline; }
+  .rate { font-weight:700; border-radius:6px; padding:2px 10px; font-size:13px; white-space:nowrap; align-self:start; }
+  .rate.go { background:var(--good); color:#08200f; } .rate.maybe { background:#eccb3f; color:#1c1806; } .rate.skip { background:#4a515a; color:#fff; } .rate.info { background:transparent; border:1px solid var(--line); color:var(--dim); font-weight:500; }
+  .opts { margin:4px 0 0; padding-left:18px; } .opts li { margin:3px 0; } .opts b { font-weight:600; }
+  .ench { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; padding:8px 12px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; }
+  .ench.best { border-color:var(--good); background:#1f3a2a; }
+  .ench .ename { font-weight:600; font-size:16px; margin-right:8px; }
+  .ench b.pts { font-size:20px; font-variant-numeric:tabular-nums; }
+  .ench .why { grid-column:1 / -1; }
+  .chip.sellit { background:#3a2323; border-color:#a0524f; } .selltag { font-size:11.5px; font-weight:700; color:#1a0d0d; background:var(--bad); border-radius:5px; padding:0 5px; }
+  .sellbox { flex-basis:100%; margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+  .chip.movable { cursor:pointer; } .chip.movable:hover { border-color:var(--accent); }
+  .lab.grp { margin:10px 0 6px; } .warn { margin-top:8px; padding:6px 10px; border-radius:8px; border:1px solid var(--bad); color:var(--bad); font-size:13px; }
+  .order { display:flex; flex-wrap:wrap; gap:6px; align-items:center; } .order .arrow { color:var(--dim); }
+  .chip.pickable { cursor:pointer; } .chip.picked { border-color:var(--accent); background:#22364a; }
+  .verdict { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px; padding:6px 10px; border-radius:8px; background:var(--bg); border:1px solid var(--line); font-size:13.5px; }
+  .verdict b.v { padding:1px 8px; border-radius:6px; color:#0b1622; }
+  .verdict.win b.v { background:var(--good); } .verdict.close b.v { background:#e3b341; } .verdict.loss b.v { background:var(--bad); }
+  .prow { display:flex; gap:8px; align-items:flex-start; margin-bottom:10px; } .prow .picker { flex:1; min-width:0; margin-bottom:0; }
+  .fit { margin:4px 0 6px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); font-size:13.5px; }
+  .fit.on { border-color:var(--good); } .fit.off { border-color:#7b838d; color:var(--dim); }
+  .rar { font-size:11px; font-weight:700; width:17px; height:17px; line-height:17px; text-align:center; border-radius:4px; color:#1a1408; cursor:pointer; }
+  .rar.Bronze { background:#c98a5b; } .rar.Silver { background:#c3cad3; } .rar.Gold { background:#e6c04a; } .rar.Diamond { background:#7fd6f2; } .rar.Legendary { background:#e08a3c; }
+  .hide { display:none !important; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bazaar Run Helper</h1>
+  <button data-tab="run" class="on">Run</button>
+  <button data-tab="events">Events</button>
+  <button data-tab="monsters">Monsters</button>
+  <button data-tab="heroes">Heroes</button>
+  <button data-tab="mine">My runs</button>
+</header>
+<div class="hero">
+  <div id="status">Connecting…</div>
+  <label>Hero <select id="hero"></select></label>
+  <button id="follow" class="on" title="Take hero and items from the game's log">Follow game</button>
+</div>
+
+<main id="tab-run">
+  <aside class="side">
+  <section>
+    <h2>Your items</h2>
+    <p class="hint" id="ownedHint">Everything you hold, board and stash together, filled from the game log. The letter is the rarity (B, S, G, D): click it to set the real one, since the log only shows it after an upgrade. Items marked <b>Sell</b> no longer fit your board or any build. Click × if you lost an item; add one by hand below.</p>
+    <div class="prow"><div class="picker"><input id="ownIn" placeholder="Add an item or skill you hold…" autocomplete="off"></div><button id="clearOwned" class="hide">Clear all</button></div>
+    <div id="owned" class="chips"></div>
+    <p><button id="restoreOwned" class="hide">Bring back removed items</button></p>
+  </section>
+  </aside>
+  <div class="work">
+    <div class="views" id="views">
+      <button data-view="shop">Shop</button><button data-view="skills">Skills</button><button data-view="enchant">Enchant</button><button data-view="stops">Where to go</button><button data-view="fights">Fights</button><button data-view="board">Board order</button><button data-view="builds">Builds</button>
+    </div>
+    <div class="view hide" data-view="shop">
+  <section>
+    <h2>Shop check</h2>
+    <p class="hint">Type the items or skills you are offered. Each one is tested against your current best board: whether it earns a slot, which item it replaces, and how much the board improves.</p>
+    <div class="prow"><div class="picker"><input id="offerIn" placeholder="Add an offered item or skill…" autocomplete="off"></div><button id="clearOffers" class="hide">Clear all</button></div>
+    <div id="offers" class="rank"></div>
+  </section>
+  <section>
+    <h2>Look for next</h2>
+    <p class="hint">Best cards you do not hold yet, by the same score.</p>
+    <div id="wanted" class="rank"></div>
+  </section>
+    </div>
+    <div class="view hide" data-view="skills">
+  <section>
+    <h2>Skill check — which skill to pick?</h2>
+    <p class="hint">Type the skills you are offered. They are ranked by your hero's builds and by how many of your items each one improves.</p>
+    <div class="prow"><div class="picker"><input id="skillIn" placeholder="Add an offered skill…" autocomplete="off"></div><button id="clearSkills" class="hide">Clear all</button></div>
+    <div id="skillOffers" class="rank"></div>
+  </section>
+  <section>
+    <h2>Best skills for you</h2>
+    <p class="hint">Top skills for this hero and the items you hold now.</p>
+    <div id="skillWanted" class="rank"></div>
+  </section>
+    </div>
+    <div class="view hide" data-view="enchant">
+  <section>
+    <h2>Enchant check — which enchantment?</h2>
+    <p class="hint">Pick the item you can enchant. Every enchantment is shown with what it does on that item, best for your current board first.</p>
+    <div class="prow"><div class="picker"><input id="enchIn" placeholder="Choose the item to enchant…" autocomplete="off"></div><button id="clearEnch" class="hide">Clear all</button></div>
+    <div id="enchOwned" class="chips" style="margin-bottom:10px"></div>
+    <div id="enchList" class="rank"></div>
+  </section>
+  <section>
+    <h2>Best enchantments for your items</h2>
+    <p class="hint">The strongest item and enchantment pairs among what you hold, if an event lets you choose.</p>
+    <div id="enchBest" class="rank"></div>
+  </section>
+    </div>
+    <div class="view hide" data-view="stops">
+  <section id="stopNow" class="wide hide">
+    <h2>Current stop</h2>
+    <div id="stopNowBody" class="rank"></div>
+  </section>
+  <section class="wide">
+    <h2>Stop check — which one is worth visiting?</h2>
+    <p class="hint">Type the merchants or events you can choose between. They are rated by how much of what they can offer suits your hero and build today.</p>
+    <div class="prow"><div class="picker"><input id="stopIn" placeholder="Add a merchant, trainer or event…" autocomplete="off"></div><button id="clearStops" class="hide">Clear all</button></div>
+    <div id="stops" class="rank"></div>
+  </section>
+    </div>
+    <div class="view hide" data-view="fights">
+  <section id="fight" class="wide hide">
+    <h2>Current fight</h2>
+    <div id="fightBody"></div>
+  </section>
+  <section class="wide">
+    <h2>Fight check — can I win?</h2>
+    <p class="hint">Add the monsters you can choose between. They are ordered by win chance times what winning gives you: gold, XP and the monster's items and skills that fit your build. The board recommended under Board order is played against theirs in a simple simulation. Rough estimate: skills and passive effects are not counted.</p>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px">
+      <div class="picker" style="flex:1; min-width:220px"><input id="fightIn" placeholder="Add a monster…" autocomplete="off"></div>
+      <button id="clearFights" class="hide">Clear all</button>
+      <label class="meta">Your max health <input id="myHp" type="number" min="1" style="width:90px"></label>
+    </div>
+    <div id="fightList" class="rank"></div>
+  </section>
+    </div>
+    <div class="view hide" data-view="board">
+  <section class="wide">
+    <h2>Board order — where to put each item</h2>
+    <p class="hint">Chooses from all your items the set that fits your board and is worth the most (tier list, builds, synergy, strength), then orders it by which items care about neighbours, a side, or the leftmost and rightmost slot.</p>
+    <p><label class="meta">Board slots at your level <input id="slots" type="number" min="1" max="10" style="width:70px"></label></p>
+    <div id="boardOrder"></div>
+  </section>
+    </div>
+    <div class="view hide" data-view="builds">
+  <section class="wide">
+    <h2>Builds for this hero</h2>
+    <p class="hint">Sorted by how many pieces you already hold. Green = you have it.</p>
+    <div id="builds"></div>
+  </section>
+    </div>
+  </div>
+</main>
+
+<main id="tab-events" class="hide">
+  <section class="wide">
+    <h2>Events and merchants</h2>
+    <p class="hint">Best stops for your hero and current items first. The rating estimates a stop's stock from the game's own filters and counts how many of those cards you would want; it cannot see the actual shelf.</p>
+    <div class="filters">
+      <input id="evSearch" placeholder="Search by name or text…" autocomplete="off">
+      <select id="evKind"><option value="">All kinds</option><option value="merchant">Merchants</option><option value="trainer">Skill trainers</option><option value="event">Events</option></select>
+    </div>
+    <div id="evList" class="mons"></div>
+  </section>
+</main>
+
+<main id="tab-monsters" class="hide">
+  <section class="wide">
+    <h2>Monsters</h2>
+    <p class="hint">Every monster fight in the game data, weakest first. Hover an item or skill for its description.</p>
+    <div class="filters">
+      <input id="monSearch" placeholder="Search monster, item or skill…" autocomplete="off">
+      <select id="monLevel"><option value="">All levels</option></select>
+    </div>
+    <div id="monList" class="mons"></div>
+  </section>
+</main>
+
+<main id="tab-heroes" class="hide">
+  <section class="wide">
+    <h2>Heroes</h2>
+    <p class="hint" id="heroSrc"></p>
+    <table id="heroTable"></table>
+  </section>
+</main>
+
+<main id="tab-mine" class="hide">
+  <section>
+    <h2>My finished runs</h2>
+    <p class="hint">Saved from your game log each time the helper is open. The log keeps only the last two game sessions, so open the helper when you play.</p>
+    <table id="runTable"></table>
+  </section>
+  <section>
+    <h2>My items</h2>
+    <p class="hint">How often a run that held the item ended in a win (10 wins). Needs a few runs to mean anything.</p>
+    <table id="itemTable"></table>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+}
+const TIER_PTS = { S: 30, A: 20, B: 10, C: 4, D: 0 };
+const GENERIC = new Set(['Damage', 'Package', 'Value', 'Cooldown', 'Quest', 'Gold', 'Level']);
+let byId = {}, byName = {}, names = [], meta = null, encounters = {}, monsters = [], allCards = [];
+let live = null, history = [];
+const S = JSON.parse(localStorage.getItem('bzh') || '{}');
+S.stops ??= []; S.fights ??= []; S.tiers ??= {}; S.where ??= {}; S.hp ??= {}; S.skillOffers ??= []; S.hero ??= 'Vanessa'; S.follow ??= true; S.offers ??= []; S.manual ??= {}; S.removed ??= {};
+const save = () => localStorage.setItem('bzh', JSON.stringify(S));
+
+function card(name) { const l = byName[name]; if (!l) return null; return l.find(c => c.heroes.includes(S.hero)) || l[0]; }
+function runKey() { return S.follow && live ? live.key : 'manual'; }
+
+// The game log does not record most moves between board and stash, so a click on an item overrides the log
+// until the log says something newer about that item.
+function inStash(it) {
+  const ov = (S.where[runKey()] || {})[it.inst];
+  return ov && ov.seq >= (it.seq || 0) ? ov.stash : it.section !== 'Player';
+}
+const WIDTH = { Small: 1, Medium: 2, Large: 3 };
+const RANK = ['Bronze', 'Silver', 'Gold', 'Diamond', 'Legendary'];
+function tierOf(it, c) {      // highest of: tier set by hand, tier seen in the log (upgrades only), the card's lowest tier
+  const hand = (S.tiers[runKey()] || {})[it.inst];
+  return [hand, it.tier, c.tier].filter(Boolean).sort((a, b) => RANK.indexOf(b) - RANK.indexOf(a))[0];
+}
+function ownedNames() {
+  const key = runKey(), out = [];
+  if (S.follow && live) for (const it of live.items) {
+    if (it.sold || (S.removed[key] || []).includes(it.inst)) continue;
+    const c = byId[it.tpl]; if (c) out.push({ name: c.name, inst: it.inst, stash: inStash(it), socket: it.socket, seq: it.seq || 0, tier: tierOf(it, c), changed: it.changed, tiers: c.tiers });
+  }
+  
+  for (const n of S.manual[key] || []) out.push({ name: n, manual: true });
+  return out;
+}
+
+function links(a, b) {
+  const out = new Set(), all = c => new Set([...c.tags, ...c.hidden]);
+  for (const [x, y] of [[a, b], [b, a]]) {
+    const have = all(y);
+    for (const t of x.hidden) if (t.endsWith('Reference')) { const k = t.slice(0, -9); if (!GENERIC.has(k) && have.has(k)) out.add(k); }
+  }
+  return [...out];
+}
+
+function score(name, owned) {
+  const c = card(name), hero = meta.heroes[S.hero], why = []; let pts = 0;
+  const ownSet = new Set(owned);
+  const tier = hero && hero.tiers[name];
+  if (tier) { pts += TIER_PTS[tier]; why.push(`${tier} tier for ${S.hero}`); }
+  let best = null;
+  for (const b of meta.builds) {
+    if (b.hero !== S.hero) continue;
+    const pieces = new Set([...b.board, ...b.core]);
+    const have = [...pieces].filter(p => ownSet.has(p) && p !== name).length;
+    let p = 0, label = '';
+    if (pieces.has(name)) { p = 6 + 5 * have + (b.board.includes(name) ? 4 : 0); label = b.board.includes(name) ? 'On the target board of' : 'Support piece in'; }
+    else if (b.skills.includes(name)) { p = 8 + 4 * have; label = 'Skill for'; }
+    if (p && (!best || p > best.p)) best = { p, text: `${label} “${b.title}”` + (have ? ` — you hold ${have} of its pieces` : '') };
+    for (const combo of b.combos) if (combo.includes(name)) {
+      const mates = combo.filter(m => m !== name && ownSet.has(m));
+      if (mates.length) { pts += 8 * mates.length; why.push(`Combo with ${mates.join(' + ')}`); }
+    }
+  }
+  if (best) { pts += best.p; why.push(best.text); }
+  if (c && c.type === 'Skill' && ownSet.size) {
+    const items = [...ownSet].map(card).filter(x => x && x.type === 'Item');
+    if (c.tags.length) {
+      const hit = items.filter(x => x.tags.some(t => c.tags.includes(t)));
+      if (hit.length) { pts += Math.min(16, 4 * hit.length); why.push(`Boosts ${hit.length} of your items (${c.tags.join(', ')}): ${hit.slice(0, 4).map(x => x.name).join(', ')}`); }
+      else if (items.length) why.push(`You hold no ${c.tags.join(' or ')} item for it yet`);
+    }
+    if (c.hidden.includes('DamageReference') && !c.tags.includes('Weapon')) {
+      const dmg = items.filter(x => x.tags.includes('Weapon') || x.hidden.includes('Damage'));
+      if (dmg.length) { pts += Math.min(8, 2 * dmg.length); why.push(`Adds to your ${dmg.length} damage item${dmg.length > 1 ? 's' : ''}`); }
+    }
+  }
+  if (c) {
+    const syn = {}; let n = 0;
+    for (const o of ownSet) { const oc = card(o); if (!oc || o === name) continue; const l = links(c, oc); if (l.length) { n += l.length; for (const k of l) (syn[k] ??= []).push(o); } }
+    if (n) {
+      pts += Math.min(12, 2 * n);
+      why.push('Works with ' + Object.entries(syn).slice(0, 3).map(([k, v]) => `${k}: ${v.slice(0, 3).join(', ')}`).join(' · '));
+    }
+    if (!c.heroes.includes(S.hero) && !c.heroes.includes('Common') && c.heroes.length <= 2) why.push(`${c.heroes[0]} card — no tier data for ${S.hero}`);
+  }
+  const st = itemStats()[name];
+  if (st && st.runs >= 2) why.push(`Your runs with it: ${st.wins} won of ${st.runs}`);
+  if (!why.length) why.push('No tier, build or synergy signal — likely filler');
+  return { name, pts, why, tier, c };
+}
+
+function itemStats() {
+  if (itemStats.cache) return itemStats.cache;
+  const out = {};
+  for (const r of history) for (const tpl of r.items) {
+    const c = byId[tpl]; if (!c) continue;
+    const s = out[c.name] ??= { runs: 0, wins: 0 }; s.runs++; if (r.state === 'victory') s.wins++;
+  }
+  return itemStats.cache = out;
+}
+
+function pic(name, cls, tierOverride) {
+  const c = card(name), tier = tierOverride || (c ? c.tier : '');
+  const hit = c && meta.images && (meta.images[c.id] ? c : (byName[name] || []).find(x => meta.images[x.id]));
+  if (!hit) return h('span', { class: `pic none ${cls} ${tier}` }, (name[0] || '?').toUpperCase());
+  const img = h('img', { class: `pic ${cls} ${tier}`, src: `${meta.imageBase}${hit.id}-${meta.images[hit.id]}.webp`, alt: '', loading: 'lazy' });
+  img.addEventListener('error', () => img.replaceWith(h('span', { class: `pic none ${cls} ${tier}` }, (name[0] || '?').toUpperCase())));
+  return img;
+}
+
+function chip(name, cls, onX, tier, extra) {
+  const c = card(name);
+  return h('span', { class: `chip ${cls || ''}`, 'data-tip': name },
+    pic(name, 'sm', tier), name, extra, onX && h('span', { class: 'x', onclick: onX }, '×'));
+}
+
+function rankCard(r, isBest, onX) {
+  const c = r.c;
+  return h('div', { class: `card ${isBest ? 'best' : ''}` },
+    h('div', { class: 'art', 'data-tip': r.name }, pic(r.name, 'lg')),
+    h('div', { class: 'head', 'data-tip': r.name },
+      h('span', { class: 'name' }, r.name),
+      isBest && h('span', { class: 'tierb pick' }, 'Best pick'),
+      r.tier && h('span', { class: 'tierb t' + r.tier }, r.tier + ' tier'),
+      c && h('div', { class: 'meta' }, `${c.size} · ${c.tier} · ${c.tags.join(', ') || c.type}`)),
+    h('div', { class: 'body' },
+      r.fit && h('div', { class: 'fit ' + r.fit.kind }, h('b', {}, r.fit.text), r.fit.sub && h('div', { class: 'meta' }, r.fit.sub)),
+      h('ul', { class: 'why' }, r.why.map(w => h('li', {}, w))),
+      c && c.text.length && h('div', { class: 'text' }, c.text.join(' · '))),
+    h('div', { class: 'score' }, h('b', {}, r.pts), h('span', { class: 'meta' }, 'score'), onX && h('div', { class: 'x', onclick: onX }, 'remove')));
+}
+
+function render() {
+  itemStats.cache = null;
+  $('hero').value = S.hero;
+  $('follow').className = S.follow ? 'on' : '';
+  const owned = ownedNames(), names_ = owned.map(o => o.name), key = runKey();
+
+  // owned
+  const box = $('owned'); box.replaceChildren();
+  if (!owned.length) box.append(h('span', { class: 'empty' }, 'Nothing yet.'));
+  $('clearOwned').classList.toggle('hide', !owned.length); $('restoreOwned').classList.toggle('hide', !(S.removed[key] || []).length);
+  const sell = owned.length ? sellAdvice() : {};
+  for (const o of owned) box.append(chip(o.name, sell[o.name] ? 'sellit' : 'own', () => {
+    if (o.manual) S.manual[key] = S.manual[key].filter(n => n !== o.name); else (S.removed[key] ??= []).push(o.inst);
+    save(); render();
+  }, o.tier, [o.tier && h('span', { class: 'rar ' + o.tier, title: o.manual ? o.tier + ' rarity' : 'Rarity: ' + o.tier + '. Click to change it. The game log only shows rarity after an upgrade.', onclick: o.manual ? null : ev => { ev.stopPropagation(); const t = o.tiers, nx = t[(t.indexOf(o.tier) + 1) % t.length]; const k = runKey(); (S.tiers[k] ??= {})[o.inst] = nx; if (live) { const it = live.items.find(i => i.inst === o.inst); if (it && RANK.indexOf(it.tier) > RANK.indexOf(nx)) it.tier = null; } save(); render(); } }, o.tier[0]), o.changed && h('span', { class: 'enchtag', title: 'This item was transformed in the game; the log does not say into what. Remove it and add the new one if the name is wrong.' }, 'changed?'), sell[o.name] && h('span', { class: 'selltag' }, 'Sell')]));
+  const sellNames = Object.keys(sell);
+  if (sellNames.length) box.append(h('div', { class: 'sellbox' }, h('div', { class: 'lab' }, `Sell suggestions · ${sellNames.length}`), h('ul', { class: 'why' }, sellNames.map(n => h('li', {}, h('b', {}, n), h('div', { class: 'meta' }, sell[n].join(' · ')))))));
+
+  // offers
+  const ranked = S.offers.map(n => ({ ...score(n, names_), fit: shopFit(n) })).sort((a, b) => ((b.fit ? b.fit.rank : 0) - (a.fit ? a.fit.rank : 0)) || b.pts - a.pts);
+  const ob = $('offers'); ob.replaceChildren();
+  if (!ranked.length) ob.append(h('span', { class: 'empty' }, 'No offers entered.'));
+  ranked.forEach((r, i) => ob.append(rankCard(r, i === 0 && ranked.length > 1 && r.fit && r.fit.kind !== 'off' && (r.fit.rank > ranked[1].fit.rank || r.pts > ranked[1].pts), () => { S.offers = S.offers.filter(n => n !== r.name); save(); render(); })));
+  $('clearOffers').classList.toggle('hide', !ranked.length);
+
+  // builds
+  const own = new Set(names_), bb = $('builds'); bb.replaceChildren();
+  const builds = meta.builds.filter(b => b.hero === S.hero).map(b => {
+    const pieces = [...new Set([...b.board, ...b.core])];
+    return { b, have: pieces.filter(p => own.has(p)).length, total: b.board.length || pieces.length, haveBoard: (b.board.length ? b.board : pieces).filter(p => own.has(p)).length };
+  }).sort((x, y) => y.have - x.have);
+  if (!builds.length) bb.append(h('span', { class: 'empty' }, 'No build guides for this hero.'));
+  for (const { b, haveBoard, total } of builds) {
+    bb.append(h('div', { class: 'build' },
+      h('h3', {}, b.title, h('span', { class: 'bar' }, h('i', { style: `width:${Math.round(100 * haveBoard / total)}%` })), h('span', { class: 'meta' }, `${haveBoard}/${total}`),
+        h('a', { href: b.url, target: '_blank', rel: 'noopener' }, 'guide ↗')),
+      b.board.length ? [h('div', { class: 'lab' }, 'Target board, left to right'), h('div', { class: 'chips' }, b.board.map(n => chip(n, own.has(n) ? 'own' : 'miss')))] : null,
+      h('div', { class: 'lab' }, b.board.length ? 'Also good' : 'Core items'),
+      h('div', { class: 'chips' }, b.core.filter(n => !b.board.includes(n)).map(n => chip(n, own.has(n) ? 'own' : 'miss'))),
+      b.skills.length ? [h('div', { class: 'lab' }, 'Skills'), h('div', { class: 'chips' }, b.skills.map(n => chip(n, own.has(n) ? 'own' : 'miss')))] : null,
+      b.combos.length ? [h('div', { class: 'lab' }, 'Combos'), h('div', { class: 'meta' }, b.combos.map(c => c.join(' + ')).join('   ·   '))] : null));
+  }
+
+  // wanted
+  const pool = new Set(Object.keys((meta.heroes[S.hero] || { tiers: {} }).tiers));
+  for (const b of meta.builds) if (b.hero === S.hero) for (const n of [...b.board, ...b.core, ...b.skills]) pool.add(n);
+  const want = [...pool].filter(n => !own.has(n)).map(n => score(n, names_)).sort((a, b) => b.pts - a.pts).slice(0, 12);
+  $('wanted').replaceChildren(...want.map(r => rankCard(r, false)));
+  const sk = S.skillOffers.map(n => score(n, names_)).sort((a, b) => b.pts - a.pts), sb = $('skillOffers'); sb.replaceChildren();
+  if (!sk.length) sb.append(h('span', { class: 'empty' }, 'No skills entered.'));
+  sk.forEach((r, i) => sb.append(rankCard(r, i === 0 && sk.length > 1 && r.pts > sk[1].pts, () => { S.skillOffers = S.skillOffers.filter(n => n !== r.name); save(); render(); })));
+  $('clearSkills').classList.toggle('hide', !sk.length);
+  const bestSkills = skillNames.filter(n => { const c = card(n); return c.spawn === 'Always' && (c.heroes.includes(S.hero) || c.heroes.includes('Common')); })
+    .map(n => score(n, names_)).filter(r => r.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 8);
+  $('skillWanted').replaceChildren(...(bestSkills.length ? bestSkills.map(r => rankCard(r, false)) : [h('span', { class: 'empty' }, 'Add your items to get skill suggestions.')]));
+  renderEnchant(); renderFightCheck(); renderBoardOrder(); if (!$('tab-monsters').classList.contains('hide')) renderMonsters();
+  renderStatus(); renderFight(); indexEvents(); renderStops();
+  document.querySelector('#views [data-view=fights]').classList.toggle('live', !$('fight').classList.contains('hide'));
+  document.querySelector('#views [data-view=stops]').classList.toggle('live', !$('stopNow').classList.contains('hide'));
+  if (!$('tab-events').classList.contains('hide')) renderEvents();
+}
+
+function renderStatus() {
+  const st = $('status'); st.replaceChildren();
+  const active = live && live.state === 'active';
+  st.append(h('span', { class: 'dot' + (active ? ' live' : '') }));
+  if (!live) return st.append('No run in the game log', h('small', {}, 'Start a run in The Bazaar, or pick a hero and add your items by hand.'));
+  const where = live.encounter && encounters[live.encounter];
+  if (active) st.append(`${live.hero} · Day ${live.pvp + 1}`, h('small', {}, `Live from the game log${where ? ' · at ' + where : ''} · ${live.items.filter(i => !i.sold).length} items held`));
+  else st.append(`${live.hero}, `, h('span', { class: live.state }, live.state), h('small', {}, `Last run ended after ${live.pvp} days. Start a new run and this page follows it.`));
+}
+
+function tipContent(name) {
+  const c = card(name); if (!c) return null;
+  const tier = meta.heroes[S.hero] && meta.heroes[S.hero].tiers[name];
+  const hero = c.heroes.length > 2 ? 'Common' : c.heroes.join(' / ');
+  const scaled = c.text.some(t => t.includes(' / '));
+  return [
+    h('div', { class: 'tiphead' }, pic(name, 'lg'),
+      h('div', {}, h('div', { class: 'tipname' }, name, tier && h('span', { class: 'tierb t' + tier, style: 'margin-left:8px' }, tier + ' tier')),
+        h('div', { class: 'meta' }, `${hero} · ${c.size} ${c.type}`),
+        c.tags.length ? h('div', { class: 'meta' }, c.tags.join(', ')) : null,
+        c.cooldown.length ? h('div', { class: 'meta' }, `Cooldown ${[...new Set(c.cooldown)].length === 1 ? c.cooldown[0] : c.cooldown.join(' / ')} s`) : null)),
+    c.text.length ? h('ul', { class: 'tiptext' }, c.text.map(t => h('li', {}, t))) : h('div', { class: 'meta' }, 'No description.'),
+    scaled || new Set(c.cooldown).size > 1 ? h('div', { class: 'meta tipfoot' }, 'Values by tier: ' + c.tiers.join(' / ')) : h('div', { class: 'meta tipfoot' }, 'Starts at ' + c.tier),
+  ];
+}
+(function hoverTips() {
+  const tip = h('div', { id: 'tip', class: 'hide' }); document.body.append(tip); let cur = null;
+  const hide = () => { cur = null; tip.classList.add('hide'); };
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest && e.target.closest('[data-tip]');
+    if (!el) return hide();
+    if (el === cur) return;
+    const content = tipContent(el.dataset.tip); if (!content) return hide();
+    cur = el; tip.replaceChildren(...content); tip.classList.remove('hide');
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, hh = tip.offsetHeight;
+    const left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+    const top = r.bottom + 8 + hh > innerHeight && r.top - hh - 8 > 0 ? r.top - hh - 8 : r.bottom + 8;
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+  });
+  document.addEventListener('scroll', hide, true);
+  document.addEventListener('mousedown', hide);
+})();
+
+function picker(input, onPick, src, labelFn) {
+  const drop = h('div', { class: 'drop hide' }); input.parentNode.append(drop); let sel = 0, list = [];
+  const show = () => {
+    const q = input.value.trim().toLowerCase(); drop.replaceChildren();
+    if (!q) return drop.classList.add('hide');
+    const rank = n => { const c = card(n), l = n.toLowerCase(); return (l.startsWith(q) ? 0 : 2) + (c.heroes.includes(S.hero) ? 0 : 1); };
+    list = src ? src().filter(n => n.toLowerCase().includes(q)).sort((a, b) => (a.toLowerCase().startsWith(q) ? 0 : 1) - (b.toLowerCase().startsWith(q) ? 0 : 1) || a.localeCompare(b)).slice(0, 10)
+      : names.filter(n => n.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).slice(0, 10);
+    sel = Math.min(sel, Math.max(0, list.length - 1));
+    list.forEach((n, i) => { const c = src ? { heroes: [], type: labelFn ? labelFn(n) : '' } : card(n); drop.append(h('div', { class: i === sel ? 'sel' : '', onmousedown: e => { e.preventDefault(); pick(n); } }, h('span', {}, n), h('small', {}, src ? c.type : `${c.heroes.length > 2 ? 'Common' : c.heroes.join('/')} · ${c.type}`))); });
+    drop.classList.toggle('hide', !list.length);
+  };
+  const pick = n => { input.value = ''; sel = 0; drop.classList.add('hide'); onPick(n); };
+  input.addEventListener('input', () => { sel = 0; show(); });
+  input.addEventListener('blur', () => drop.classList.add('hide'));
+  input.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, list.length - 1); show(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); show(); e.preventDefault(); }
+    else if (e.key === 'Enter' && list[sel]) pick(list[sel]);
+    else if (e.key === 'Escape') drop.classList.add('hide');
+  });
+}
+
+function renderHeroes() {
+  $('heroSrc').textContent = `Win rates: ${meta.heroRatesSource} (older patch, whole-hero figures). Tier counts: ${meta.tierSource}, fetched ${meta.updated}.`;
+  const rows = Object.entries(meta.heroes).sort((a, b) => b[1].tenWinRate - a[1].tenWinRate);
+  $('heroTable').replaceChildren(
+    h('tr', {}, ['Hero', 'Fight win %', 'Runs reaching 10 wins %', 'S-tier items', 'Builds', 'Your runs'].map(t => h('th', {}, t))),
+    ...rows.map(([name, v]) => {
+      const mine = history.filter(r => r.hero === name), s = Object.entries(v.tiers).filter(([, t]) => t === 'S').map(([n]) => n);
+      return h('tr', {}, h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); S.hero = name; S.follow = false; save(); tab('run'); render(); } }, name)),
+        h('td', { class: 'n' }, v.winRate.toFixed(1)), h('td', { class: 'n' }, v.tenWinRate.toFixed(1)), h('td', {}, s.join(', ')),
+        h('td', {}, meta.builds.filter(b => b.hero === name).map(b => b.title).join(' · ')),
+        h('td', {}, mine.length ? `${mine.filter(r => r.state === 'victory').length} won of ${mine.length}` : '—'));
+    }));
+}
+
+function renderMine() {
+  $('runTable').replaceChildren(h('tr', {}, ['Date', 'Hero', 'Result', 'Days', 'Final items'].map(t => h('th', {}, t))),
+    ...history.map(r => h('tr', {}, h('td', {}, r.date), h('td', {}, r.hero), h('td', { class: r.state }, r.state), h('td', { class: 'n' }, r.days),
+      h('td', { class: 'meta' }, r.final.map(t => byId[t] && byId[t].name).filter(Boolean).join(', ')))));
+  if (!history.length) $('runTable').append(h('tr', {}, h('td', { colspan: 5, class: 'empty' }, 'No finished runs seen yet.')));
+  const st = Object.entries(itemStats()).sort((a, b) => b[1].runs - a[1].runs || b[1].wins - a[1].wins).slice(0, 60);
+  $('itemTable').replaceChildren(h('tr', {}, ['Item', 'Runs', 'Won', 'Win %'].map(t => h('th', {}, t))),
+    ...st.map(([n, s]) => h('tr', {}, h('td', {}, n), h('td', { class: 'n' }, s.runs), h('td', { class: 'n' }, s.wins), h('td', { class: 'n' }, Math.round(100 * s.wins / s.runs)))));
+}
+
+function monsterCard(m) {
+  const src = meta.monsterImages && meta.monsterImages[m.monsterId];
+  const nm = id => byId[id] ? byId[id].name : '?';
+  return h('div', { class: 'mon' },
+    src ? h('img', { src: `${meta.monsterImageBase}${m.monsterId}-${src}.webp`, alt: '', loading: 'lazy' }) : h('span', { class: 'noimg' }),
+    h('div', {},
+      h('div', { class: 'name' }, m.name),
+      h('div', { class: 'stats' },
+        h('span', {}, 'Level ', h('b', {}, m.level ?? '?')),
+        h('span', { class: 'hp' }, 'Health ', h('b', {}, (m.health ?? '?').toLocaleString())),
+        h('span', {}, 'Reward ', h('b', {}, `${m.gold ?? 0} gold · ${m.xp ?? 0} XP`)))),
+    h('div', { class: 'rows' },
+      h('div', { class: 'lab' }, `Board, left to right (${m.items.length})`),
+      h('div', { class: 'chips' }, m.items.map(i => chip(nm(i.id), '', null, i.tier, i.ench && h('span', { class: 'enchtag', title: (byId[i.id] && byId[i.id].ench[i.ench]) || '' }, i.ench)))),
+      m.skills.length ? [h('div', { class: 'lab' }, 'Skills'), h('div', { class: 'chips' }, m.skills.map(k => chip(nm(k.id), '', null, k.tier)))] : null,
+      verdictEl(m)));
+}
+
+function renderMonsters() {
+  const q = $('monSearch').value.trim().toLowerCase(), lv = $('monLevel').value;
+  const hit = m => (!lv || String(m.level) === lv) && (!q || m.name.toLowerCase().includes(q) ||
+    [...m.items, ...m.skills].some(i => byId[i.id] && byId[i.id].name.toLowerCase().includes(q)));
+  const list = monsters.filter(m => !m.dup && hit(m));
+  $('monList').replaceChildren(...(list.length ? list.map(monsterCard) : [h('span', { class: 'empty' }, 'No monster matches.')]));
+}
+
+function renderFight() {
+  const m = live && live.state === 'active' && S.follow && monsters.find(x => x.id === live.encounter);
+  $('fight').classList.toggle('hide', !m);
+  if (m) $('fightBody').replaceChildren(monsterCard(m));
+}
+
+// ---------- fight estimate ----------
+const HP_UP = [0, 0, 150, 200, 250, 300, 350, 450, 500, 600, 700];
+function estHp(level) { let hp = 300; for (let l = 2; l <= level; l++) hp += HP_UP[l] ?? 800; return hp; }
+function myHp() { return S.hp && S.hp[runKey()] || estHp(live && S.follow ? live.level || 1 : 1); }
+function pickNum(str, idx) { const p = str.split(' / '); return parseFloat(p[Math.min(idx, p.length - 1)]); }
+function withEnch(fx, c, ench, tier) {
+  const text = c.ench[ench]; if (!text) return fx;
+  const f = { ...fx }, idx = Math.max(0, c.tiers.indexOf(tier)), K = { Damage: 'dmg', Burn: 'burn', Poison: 'poison', Shield: 'shield', Heal: 'heal', Regen: 'regen' };
+  let m;
+  if (ench === 'Shiny') f.multi = (f.multi || 1) + 1;
+  else if (ench === 'Deadly') f.crit = (f.crit || 0) + 50;
+  else if ((m = text.match(/^This has double (\w+)/)) && K[m[1]]) f[K[m[1]]] = (f[K[m[1]]] || 0) * 2;
+  else if ((m = text.match(/^(?:Deal )?(\w+) equal to (?:(\d+)% of )?this item's (\w+)/)) && K[m[1]] && K[m[3]]) f[K[m[1]]] = (f[K[m[1]]] || 0) + (f[K[m[3]]] || 0) * (m[2] ? m[2] / 100 : 1);
+  else if ((m = text.match(/^(Burn|Poison|Shield|Heal|Regen) ([\d. \/]+)/))) f[K[m[1]]] = (f[K[m[1]]] || 0) + pickNum(m[2], idx);
+  else if ((m = text.match(/^Deal ([\d. \/]+) Damage/))) f.dmg = (f.dmg || 0) + pickNum(m[1], idx);
+  else if ((m = text.match(/^(Slow|Haste|Freeze) (an|[\d \/]+) items? ([\d. \/]+) second/))) f[m[1].toLowerCase()] = [pickNum(m[3], idx), m[2] === 'an' ? 1 : pickNum(m[2], idx)];
+  return f;
+}
+function fightItems(list) {   // list of {id, tier, ench} -> items that can act, plus how many cannot be simulated
+  const out = []; let skipped = 0;
+  for (const i of list) {
+    const c = byId[i.id]; if (!c || c.type !== 'Item') continue;
+    let fx = c.fight[i.tier] || c.fight[c.tier] || Object.values(c.fight)[0];
+    if (fx && i.ench) fx = withEnch(fx, c, i.ench, i.tier);
+    if (!fx || Object.keys(fx).every(k => ['cd', 'multi', 'crit', 'ammo', 'ls'].includes(k))) { skipped++; continue; }
+    out.push({ fx, p: 0, haste: 0, slow: 0, freeze: 0, ammo: fx.ammo || Infinity });
+  }
+  return { items: out, skipped };
+}
+function simFight(mine, myMax, theirs, theirMax) {
+  const A = { hp: myMax, max: myMax, shield: 0, burn: 0, poison: 0, regen: 0, items: mine.map(i => ({ ...i })) };
+  const B = { hp: theirMax, max: theirMax, shield: 0, burn: 0, poison: 0, regen: 0, items: theirs.map(i => ({ ...i })) };
+  const hit = (to, d) => { const a = Math.min(to.shield, d); to.shield -= a; to.hp -= d - a; };
+  const spread = (side, key, v) => { const n = side.items.length; if (n) for (const it of side.items) it[key] += v[0] * Math.min(1, v[1] / n); };
+  const fire = (me, foe, f) => {
+    const crit = 1 + Math.min(100, f.crit || 0) / 100;
+    for (let k = 0; k < (f.multi || 1); k++) {
+      if (f.dmg) { hit(foe, f.dmg * crit); if (f.ls) me.hp = Math.min(me.max, me.hp + f.dmg * crit); }
+      if (f.burn) foe.burn += f.burn * crit;
+      if (f.poison) foe.poison += f.poison * crit;
+      if (f.shield) me.shield += f.shield * crit;
+      if (f.heal) me.hp = Math.min(me.max, me.hp + f.heal * crit);
+      if (f.regen) me.regen += f.regen * crit;
+      if (f.haste) spread(me, 'haste', f.haste);
+      if (f.slow) spread(foe, 'slow', f.slow);
+      if (f.freeze) spread(foe, 'freeze', f.freeze);
+    }
+  };
+  const dt = 0.1; let t = 0, storm = 1, nextStorm = 30, stormGap = 0.25;
+  for (let step = 1; step <= 900 && A.hp > 0 && B.hp > 0; step++) {
+    t = step * dt;
+    for (const [me, foe] of [[A, B], [B, A]]) for (const it of me.items) {
+      if (it.freeze > 0) { it.freeze -= dt; continue; }
+      it.p += dt * (it.haste > 0 ? 2 : 1) * (it.slow > 0 ? 0.5 : 1);
+      if (it.haste > 0) it.haste -= dt; if (it.slow > 0) it.slow -= dt;
+      if (it.p >= it.fx.cd - 1e-9 && it.ammo > 0) { it.p -= it.fx.cd; it.ammo--; fire(me, foe, it.fx); }
+    }
+    for (const s of [A, B]) {
+      if (step % 5 === 0 && s.burn > 0) { const a = Math.min(s.shield, s.burn / 2); s.shield -= a; s.hp -= s.burn - a * 2; s.burn -= Math.max(1, Math.ceil(s.burn * 0.03)); if (s.burn < 0) s.burn = 0; }
+      if (step % 10 === 0) { s.hp -= s.poison; if (s.hp > 0) s.hp = Math.min(s.max, s.hp + s.regen); }
+    }
+    if (t >= nextStorm) { hit(A, storm); hit(B, storm); storm += 2; stormGap = Math.max(0.15, stormGap - 0.01); nextStorm += stormGap; }
+  }
+  const a = Math.max(0, A.hp) / A.max, b = Math.max(0, B.hp) / B.max;
+  const kind = A.hp > 0 && B.hp <= 0 ? (a >= 0.3 ? 'win' : 'close') : B.hp > 0 && A.hp <= 0 ? (b <= 0.2 ? 'close' : 'loss') : 'close';
+  return { kind, t, mine: a, theirs: b, won: A.hp > 0 && B.hp <= 0 };
+}
+function boardSlots() { return S.slots && S.slots[runKey()] || Math.min(10, 4 + 2 * ((live && S.follow ? live.level || 1 : 1) - 1)); }
+function pickBoard(extra) {      // best set of items that fits the board, taken from everything held (plus `extra` names), then ordered
+  const owned = [...ownedNames(), ...(extra || []).map(name => ({ name }))], all = owned.map(o => o.name), slots = boardSlots();
+  const ck = JSON.stringify([S.hero, slots, owned.map(o => [o.name, o.tier])]); pickBoard.cache ??= new Map(); if (pickBoard.cache.has(ck)) return pickBoard.cache.get(ck);
+  if (pickBoard.cache.size > 40) pickBoard.cache.clear();
+  const pool = owned.map(o => { const c = card(o.name); return c && c.type === 'Item' ? { ...c, tier: o.tier || c.tier } : null; }).filter(Boolean).map(c => {
+    const fx = c.fight[c.tier] || Object.values(c.fight)[0], w = WIDTH[c.size] || 1;
+    const power = fx ? (fx.dmg || 0) + (fx.shield || 0) + (fx.heal || 0) + 4 * ((fx.burn || 0) + (fx.poison || 0) + (fx.regen || 0)) : 0;
+    return { c, w, val: 4 + 4 * Math.max(0, RANK.indexOf(c.tier)) + score(c.name, all).pts + (fx ? 3 + 4 * Math.log10(1 + power * (fx.multi || 1) / fx.cd) : 0) };
+  });
+  // knapsack over slot widths
+  const best = Array.from({ length: slots + 1 }, () => ({ v: 0, set: [] }));
+  pool.forEach((it, i) => { for (let cap = slots; cap >= it.w; cap--) { const cand = best[cap - it.w].v + it.val; if (cand > best[cap].v) best[cap] = { v: cand, set: [...best[cap - it.w].set, i] }; } });
+  const chosen = best[slots].set, on = chosen.map(i => pool[i]), off = pool.filter((_, i) => !chosen.includes(i));
+  const items = on.map(x => x.c), r = bestOrder(items);
+  const v = { slots, used: on.reduce((n, x) => n + x.w, 0), items, r, off, on, total: best[slots].v };
+  pickBoard.cache.set(ck, v); return v;
+}
+function shopFit(name) {      // what buying this does to the best board: gets a slot or not, and what it pushes out
+  const c = card(name); if (!c) return null;
+  if (c.type !== 'Item') return { kind: 'skill', rank: 50, text: 'Skill: needs no board slot.' };
+  const base = pickBoard(), wth = pickBoard([name]), cnt = (arr, n) => arr.filter(x => x.name === n).length;
+  const on = cnt(wth.items, name) > cnt(base.items, name), gain = Math.round(wth.total - base.total);
+  if (!on) return { kind: 'off', rank: 0, text: `Would not make your board (${base.used} of ${base.slots} slots used by better items). Buy only to build toward it later.` };
+  const left = wth.items.map(x => x.name), out = [];
+  for (const x of base.items) { const i = left.indexOf(x.name); if (i >= 0) left.splice(i, 1); else out.push(x.name); }
+  const sellNow = out.filter(n => { const sc = score(n, [...ownedNames().map(o => o.name), name]); return !sc.tier && sc.pts < 8; });
+  return { kind: 'on', rank: 100 + gain, gain, out,
+    text: (out.length ? `Put it on your board in place of ${out.join(' and ')}` : `Put it on your board: it fits in a free slot (${wth.used} of ${wth.slots} used after)`) + ` · board value +${gain}`,
+    sub: out.length ? (sellNow.length ? `Sell ${sellNow.join(', ')}` + (sellNow.length < out.length ? `; keep ${out.filter(n => !sellNow.includes(n)).join(', ')} in the stash` : '') : `Keep ${out.join(', ')} in the stash`) : null };
+}
+function sellAdvice() {      // name -> reasons, for items that did not make the best board and are in no plan for this hero
+  const P = pickBoard(), all = ownedNames().map(o => o.name), out = {}, hero = meta.heroes[S.hero];
+  for (const x of P.off) {
+    const n = x.c.name, sc = score(n, all), why = [];
+    const inBuild = meta.builds.some(b => b.hero === S.hero && (b.board.includes(n) || b.core.includes(n)));
+    const combo = sc.why.some(w => w.startsWith('Combo with'));
+    if ((hero && hero.tiers[n]) || inBuild || combo) continue;      // a planned piece: keep it for later
+    // what it would have to push out to get on the board
+    const free = P.slots - P.used, need = x.w - free, cheap = [...P.on].sort((p, q) => p.val / p.w - q.val / q.w), outs = [];
+    let freed = 0; for (const o of cheap) { if (freed >= need) break; outs.push(o); freed += o.w; }
+    const outVal = outs.reduce((t, o) => t + o.val, 0);
+    if (outs.length) why.push(`No room: it needs ${x.w} slot${x.w > 1 ? 's' : ''} and would push out ${outs.map(o => o.c.name).join(' and ')}, worth more together (${Math.round(outVal)} against ${Math.round(x.val)})`);
+    else why.push('Not on your best board');
+    if (!x.c.heroes.includes(S.hero) && !x.c.heroes.includes('Common') && x.c.heroes.length <= 2) why.push(`${x.c.heroes[0]} card, not made for ${S.hero}`);
+    else why.push(`No tier rating for ${S.hero} and in none of the build guides`);
+    why.push(`${x.c.tier} rarity` + (x.c.tiers.indexOf(x.c.tier) === 0 && x.c.tiers.length > 1 ? ' (lowest it comes in)' : ''));
+    if (outVal && x.val >= 0.9 * outVal) why.push('Close call: worth nearly as much as what it would replace');
+    out[n] = why;
+  }
+  return out;
+}
+function myBoard() { return pickBoard().items.map(c => ({ id: c.id, tier: c.tier })); }
+function myBoardOld() {
+  const key = runKey(), out = [];
+  if (S.follow && live) for (const it of live.items) {
+    if (it.sold || inStash(it) || (S.removed[key] || []).includes(it.inst)) continue;
+    const c = byId[it.tpl]; if (c) out.push({ id: c.id, tier: it.tier || c.tier });
+  }
+  for (const n of S.manual[key] || []) { const c = card(n); if (c) out.push({ id: c.id, tier: c.tier }); }
+  return out;
+}
+function verdictOf(m) {
+  const mine = fightItems(myBoard()), theirs = fightItems(m.items);
+  if (!mine.items.length) return null;
+  return { ...simFight(mine.items, myHp(), theirs.items, m.health || 1), mySkipped: mine.skipped, theirSkipped: theirs.skipped, skills: m.skills.length };
+}
+function winChance(r) {      // turn the simulated margin into a rough chance; the simulation leaves out skills, so never 0 or 100
+  const p = r.won ? 0.55 + 0.4 * Math.min(1, r.mine / 0.6) : r.theirs <= 0 ? 0.5 : 0.45 - 0.4 * Math.min(1, r.theirs / 0.6);
+  return Math.max(0.05, Math.min(0.95, p));
+}
+function fightPlan(m) {      // what winning is worth to this build, weighed by the chance to win
+  const r = verdictOf(m); if (!r) return null;
+  const all = ownedNames().map(o => o.name), have = new Set(all), nm = id => byId[id] && byId[id].name;
+  const drops = [...new Set([...m.items, ...m.skills].map(x => nm(x.id)).filter(n => n && !have.has(n)))].map(n => score(n, all)).filter(x => x.pts > 0).sort((a, b) => b.pts - a.pts);
+  const dropVal = drops.length ? drops[0].pts + 0.3 * drops.slice(1, 3).reduce((n, d) => n + d.pts, 0) : 0;
+  const p = winChance(r), reward = dropVal + 3 * (m.gold || 0) + 3 * (m.xp || 0);
+  return { r, p, drops, reward, ev: p * reward };
+}
+function planEl(f, isBest) {
+  return h('div', { class: 'verdict' + (isBest ? ' win' : '') },
+    isBest && h('b', { class: 'v' }, 'Take this one'),
+    h('span', {}, `Win chance about ${Math.round(f.p * 100)}% · reward ${Math.round(f.reward)} pts · expected ${Math.round(f.ev)} pts`),
+    h('span', { class: 'meta' }, f.drops.length ? 'Drops you want: ' : 'None of its items or skills helps your build.'),
+    f.drops.slice(0, 4).map(d => chip(d.name, 'miss', null, null, h('span', { class: 'meta' }, (d.tier ? d.tier + ' tier · ' : '') + d.pts))));
+}
+function verdictEl(m) {
+  const r = verdictOf(m);
+  if (!r) return h('div', { class: 'verdict' }, h('span', { class: 'meta' }, 'Add your items to get a fight estimate.'));
+  const pct = x => Math.round(x * 100) + '%';
+  const notes = [r.mySkipped && `${r.mySkipped} of your items not counted`, r.theirSkipped && `${r.theirSkipped} of theirs not counted`, r.skills && `${r.skills} monster skill${r.skills > 1 ? 's' : ''} ignored`].filter(Boolean).join(' · ');
+  return h('div', { class: 'verdict ' + r.kind },
+    h('b', { class: 'v' }, { win: 'Likely win', close: 'Close fight', loss: 'Likely loss' }[r.kind] + ` · ${Math.round(winChance(r) * 100)}%`),
+    h('span', {}, r.won ? `You win in about ${Math.round(r.t)}s with ${pct(r.mine)} health left` : r.theirs <= 0 ? `Both go down at about ${Math.round(r.t)}s` : `You go down at about ${Math.round(r.t)}s; monster still at ${pct(r.theirs)} health`),
+    notes && h('span', { class: 'meta' }, notes));
+}
+function renderFightCheck() {
+  const hp = $('myHp'); if (document.activeElement !== hp) hp.value = myHp();
+  const list = S.fights.map(id => monsters.find(m => m.id === id)).filter(Boolean).map(m => ({ m, f: fightPlan(m) }))
+    .sort((a, b) => (b.f ? b.f.ev : 0) - (a.f ? a.f.ev : 0));
+  $('clearFights').classList.toggle('hide', !list.length);
+  const top = list.length > 1 && list[0].f && list[0].f.ev > (list[1].f ? list[1].f.ev : 0) && list[0].f.p >= 0.35;
+  $('fightList').replaceChildren(...(list.length ? list.map((x, i) => h('div', {}, monsterCard(x.m), x.f && planEl(x.f, top && i === 0),
+    h('p', {}, h('button', { onclick: () => { S.fights = S.fights.filter(id => id !== x.m.id); save(); render(); } }, 'Remove')))) : [h('span', { class: 'empty' }, 'No monsters added. Every monster on the Monsters tab also shows the win estimate.')]));
+}
+
+// ---------- board order ----------
+const POS_RE = /adjacent|to the (left|right)|leftmost|rightmost/i;
+const FX_WORDS = { Damage: 'dmg', Burn: 'burn', Poison: 'poison', Shield: 'shield', Heal: 'heal', Regen: 'regen' };
+let ALL_TAGS = null;
+function fitFor(line, n) {       // how much item n gains from being where this text line points
+  ALL_TAGS ??= [...new Set(allCards.flatMap(c => c.tags))].filter(t => t.length > 2);
+  const fx = n.fight[n.tier] || Object.values(n.fight)[0];
+  const tags = ALL_TAGS.filter(t => new RegExp('\\b' + t + 's?\\b').test(line));
+  if (tags.length && !tags.some(t => n.tags.includes(t))) return 0;
+  let v = tags.length ? 3 : 1;
+  if (/Haste|Charge|Cooldown|Multicast|Crit|uses?\b|Slow|Freeze|Reload|Ammo/i.test(line) && !fx) return tags.length ? 1 : 0.2;
+  for (const [w, k] of Object.entries(FX_WORDS)) if (new RegExp('\\b' + w).test(line)) v += fx && fx[k] ? 2 : -0.5;
+  if (fx && fx.cd) v += 0.5 + Math.min(2, Math.log10(1 + (fx.dmg || 0) + (fx.shield || 0) + (fx.heal || 0) + 4 * ((fx.burn || 0) + (fx.poison || 0) + (fx.regen || 0))) / 1.5);   // stronger items gain more from a boost
+  return Math.max(0, v);
+}
+function boardRules(items) {     // items: cards on the board
+  const rules = [];
+  items.forEach((c, a) => c.text.forEach(line => {
+    if (!POS_RE.test(line)) return;
+    const self = /\b(this is|if this is|while this is)\b[^.]*\b(leftmost|rightmost)/i.exec(line);
+    if (self) return rules.push({ a, line, kind: self[2].toLowerCase() === 'leftmost' ? 'selfL' : 'selfR' });
+    if (/adjacent/i.test(line)) rules.push({ a, line, kind: 'adj' });
+    if (/to the left/i.test(line)) rules.push({ a, line, kind: /items to the left/i.test(line) ? 'allL' : 'left' });
+    if (/to the right/i.test(line)) rules.push({ a, line, kind: /items to the right/i.test(line) ? 'allR' : 'right' });
+    if (/leftmost/i.test(line)) rules.push({ a, line, kind: 'endL' });
+    if (/rightmost/i.test(line)) rules.push({ a, line, kind: 'endR' });
+  }));
+  return rules;
+}
+function orderScore(order, items, rules) {     // order[pos] = item index
+  const at = []; order.forEach((it, pos) => at[it] = pos);
+  const n = order.length; let sc = 0;
+  for (const r of rules) {
+    const p = at[r.a], f = pos => pos >= 0 && pos < n && pos !== p ? fitFor(r.line, items[order[pos]]) : 0;
+    if (r.kind === 'selfL') sc += p === 0 ? 4 : 0;
+    else if (r.kind === 'selfR') sc += p === n - 1 ? 4 : 0;
+    else if (r.kind === 'adj') sc += f(p - 1) + f(p + 1);
+    else if (r.kind === 'left') sc += f(p - 1);
+    else if (r.kind === 'right') sc += f(p + 1);
+    else if (r.kind === 'allL') { for (let q = 0; q < p; q++) sc += f(q); }
+    else if (r.kind === 'allR') { for (let q = p + 1; q < n; q++) sc += f(q); }
+    else if (r.kind === 'endL') sc += f(0);
+    else if (r.kind === 'endR') sc += f(n - 1);
+  }
+  return sc;
+}
+function bestOrder(items) {
+  const rules = boardRules(items), n = items.length, start = items.map((_, i) => i);
+  if (!rules.length || n < 2) return { order: start, rules, score: 0 };
+  let best = start.slice(), bs = orderScore(best, items, rules);
+  const tryIt = o => { const v = orderScore(o, items, rules); if (v > bs + 1e-9) { bs = v; best = o.slice(); } };
+  if (n <= 8) { const o = start.slice(), c = new Array(n).fill(0); let i = 0;   // every order (Heap's algorithm)
+    while (i < n) { if (c[i] < i) { const k = i % 2 ? c[i] : 0; [o[k], o[i]] = [o[i], o[k]]; tryIt(o); c[i]++; i = 0; } else { c[i] = 0; i++; } }
+  } else for (let pass = 0, moved = true; moved && pass < 30; pass++) { moved = false;   // too many to try all: swap until nothing improves
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const o = best.slice(); [o[i], o[j]] = [o[j], o[i]]; const before = bs; tryIt(o); if (bs > before) moved = true; }
+  }
+  return { order: best, rules, score: bs };
+}
+function renderBoardOrder() {
+  const box = $('boardOrder'), sl = $('slots'); if (document.activeElement !== sl) sl.value = boardSlots();
+  const P = pickBoard(), items = P.items, r = P.r, at = []; r.order.forEach((it, pos) => at[it] = pos);
+  if (!items.length) return box.replaceChildren(h('span', { class: 'empty' }, 'No items yet.'));
+  const row = h('div', { class: 'order' }, h('span', { class: 'meta' }, 'Left'), r.order.flatMap((it, k) => [k ? h('span', { class: 'arrow' }, '›') : null, chip(items[it].name, 'own', null, items[it].tier)]), h('span', { class: 'meta' }, 'Right'));
+  const head = [h('div', { class: 'lab grp' }, `Put on the board · ${P.used} of ${P.slots} slots`), row,
+    h('div', { class: 'lab grp' }, `Keep in the stash · ${P.off.length}`), h('div', { class: 'chips' }, P.off.length ? P.off.map(x => chip(x.c.name, 'stash', null, x.c.tier)) : h('span', { class: 'empty' }, 'Nothing: everything fits.'))];
+  if (!r.rules.length) return box.replaceChildren(...head, h('p', { class: 'meta' }, 'None of the chosen items cares about position, so any order works. A skill that names your leftmost or rightmost item can still change that; skills are not in the game log.'));
+  const nm = pos => pos >= 0 && pos < r.order.length ? items[r.order[pos]].name : null;
+  const why = r.rules.map(u => {
+    const p = at[u.a], me = items[u.a].name;
+    const who = u.kind === 'adj' ? [nm(p - 1), nm(p + 1)] : u.kind === 'left' ? [nm(p - 1)] : u.kind === 'right' ? [nm(p + 1)] : u.kind === 'allL' ? r.order.slice(0, p).map(i => items[i].name) : u.kind === 'allR' ? r.order.slice(p + 1).map(i => items[i].name) : u.kind === 'endL' ? [nm(0)] : u.kind === 'endR' ? [nm(r.order.length - 1)] : [];
+    const place = { adj: 'next to', left: 'right of', right: 'left of', allL: 'to the right of', allR: 'to the left of', endL: 'works on leftmost', endR: 'works on rightmost', selfL: 'leftmost', selfR: 'rightmost' }[u.kind];
+    const list = who.filter(x => x && x !== me);
+    return h('li', {}, h('b', {}, me), u.kind.startsWith('self') ? ` goes ${place}` : list.length ? ` — ${place} ${list.join(', ')}` : ` — ${place}: nothing there`, h('div', { class: 'meta' }, u.line));
+  });
+  box.replaceChildren(...head, h('div', { class: 'lab grp' }, 'Why this order'), h('ul', { class: 'why' }, why),
+    h('p', { class: 'meta' }, 'Items without a position effect fill the remaining slots in any order. Skills are not counted.'));
+}
+
+// ---------- enchantments ----------
+const ENCH_KEY = { Heavy: 'Slow', Icy: 'Freeze', Turbo: 'Haste', Shielded: 'Shield', Restorative: 'Heal', Toxic: 'Poison', Fiery: 'Burn', Mossy: 'Regen', Obsidian: 'Damage', Deadly: 'Crit' };
+function enchScore(itemName, ench, owned) {
+  const c = card(itemName), text = c.ench[ench] || '', key = ENCH_KEY[ench], why = []; let pts = 0;
+  const others = owned.filter(n => n !== itemName).map(card).filter(Boolean);
+  if (/^This has double (?!value)/.test(text)) { pts += 8; why.push('Doubles what this item already does'); }
+  if (ench === 'Shiny') { pts += 9; why.push('Repeats the whole item every use'); }
+  if (ench === 'Radiant') { pts += 2; why.push('Defensive only: protects a key item from Freeze, Slow and Destroy'); }
+  if (ench === 'Golden') why.push('Economy only: no effect in fights');
+  if (key) {
+    const react = others.filter(o => o.hidden.includes(key + 'Reference'));
+    const same = others.filter(o => o.hidden.includes(key) && !react.includes(o));
+    if (react.length) { pts += 6 * react.length; why.push(`${react.length} of your cards react to ${key}: ${react.slice(0, 4).map(o => o.name).join(', ')}`); }
+    if (same.length && key !== 'Damage') { pts += Math.min(6, 2 * same.length); why.push(`Adds to your ${key} theme (${same.slice(0, 3).map(o => o.name).join(', ')})`); }
+    if (!react.length && !same.length && pts === 0) { pts += 1; why.push(`Adds ${key}, but nothing you hold uses it yet`); }
+  }
+  if (c.cooldown.length && key && !/^This has/.test(text)) { const cd = Math.min(...c.cooldown.map(Number)); if (cd <= 4) { pts += 2; why.push(`Fast item (${cd}s cooldown), so the effect fires often`); } }
+  return { ench, text, pts, why };
+}
+function enchRow(r, isBest, itemName) {
+  return h('div', { class: 'ench' + (isBest ? ' best' : '') },
+    h('div', {}, itemName && h('span', { class: 'meta' }, itemName + ' + '), h('span', { class: 'ename' }, r.ench), isBest && h('span', { class: 'tierb pick' }, 'Best pick'), h('div', { class: 'meta' }, r.text)),
+    h('div', { style: 'text-align:right' }, h('b', { class: 'pts' }, r.pts), h('div', { class: 'meta' }, 'score')),
+    h('ul', { class: 'why' }, r.why.map(w => h('li', {}, w))));
+}
+function renderEnchant() {
+  const owned = ownedNames().map(o => o.name), items = [...new Set(owned)].filter(n => { const c = card(n); return c && c.type === 'Item' && Object.keys(c.ench).length; });
+  if (S.enchItem && !(card(S.enchItem) && Object.keys(card(S.enchItem).ench).length)) S.enchItem = null;
+  $('clearEnch').classList.toggle('hide', !S.enchItem);
+  $('enchOwned').replaceChildren(...items.map(n => { const el = chip(n, 'pickable' + (n === S.enchItem ? ' picked' : '')); el.onclick = () => { S.enchItem = n; save(); renderEnchant(); }; return el; }));
+  const box = $('enchList'); box.replaceChildren();
+  if (!S.enchItem) box.append(h('span', { class: 'empty' }, items.length ? 'Click one of your items above, or search for any item.' : 'Search for an item to see its enchantments.'));
+  else {
+    const rows = Object.keys(card(S.enchItem).ench).map(e => enchScore(S.enchItem, e, owned)).sort((a, b) => b.pts - a.pts);
+    box.append(h('div', { class: 'lab' }, ['Enchantments on ', h('b', {}, S.enchItem)]));
+    rows.forEach((r, i) => box.append(enchRow(r, i === 0 && r.pts > rows[1].pts)));
+  }
+  const all = [];
+  for (const n of items) for (const e of Object.keys(card(n).ench)) { const r = enchScore(n, e, owned); if (r.pts >= 6) all.push({ n, r }); }
+  all.sort((a, b) => b.r.pts - a.r.pts);
+  $('enchBest').replaceChildren(...(all.length ? all.slice(0, 6).map(x => enchRow(x.r, false, x.n)) : [h('span', { class: 'empty' }, items.length ? 'No enchantment stands out for your current items.' : 'Hold some items to get suggestions.')]));
+}
+
+// ---------- events and merchants ----------
+const TIERS = ['Bronze', 'Silver', 'Gold', 'Diamond', 'Legendary'];
+let events = [], tierByDay = {}, evByKey = {}, evKeys = [], skillNames = [];
+function curDay() { return S.follow && live && live.state === 'active' ? live.pvp + 1 : null; }
+function maxTierRank(day) {
+  if (!day) return 9;
+  const row = tierByDay[String(Math.min(day, 20))]; if (!row) return 9;
+  return Math.max(...TIERS.map((t, i) => row[t] > 0 ? i : -1));
+}
+function eligible(c, p, day) {
+  const f = p.f, has = (a, b) => a.some(x => b.includes(x));
+  if (c.spawn !== 'Always' || !(f.types || ['Item']).includes(c.type)) return false;
+  if ((f.tags || f.hidden) && !(has(f.tags || [], c.tags) || has(f.hidden || [], c.hidden))) return false;
+  if (f.notTags && has(f.notTags, c.tags)) return false;
+  if (f.sizes && c.type === 'Item' && !f.sizes.includes(c.size)) return false;
+  if (f.tiers && !has(f.tiers, c.tiers)) return false;
+  if (f.notTiers && c.tiers.every(t => f.notTiers.includes(t))) return false;
+  if (f.heroes) { if (!has(f.heroes, c.heroes)) return false; }
+  else if (!p.beh.includes('IgnoreHero') && !c.heroes.includes(S.hero) && !c.heroes.includes('Common')) return false;
+  if (!p.beh.includes('Tier') && TIERS.indexOf(c.tier) > maxTierRank(day)) return false;
+  return true;
+}
+function evKind(e) { return e.merchant ? 'merchant' : e.pools.some(p => (p.f.types || []).includes('Skill')) ? 'trainer' : 'event'; }
+function rateEvent(e, owned, memo) {
+  if (!e.pools.length) return { label: 'info', text: 'Choices', pool: 0, good: [] };
+  const day = curDay(), pool = new Set(), own = new Set(owned);
+  for (const c of allCards) if (e.pools.some(p => eligible(c, p, day))) pool.add(c.name);
+  const good = [];
+  for (const n of pool) { if (own.has(n)) continue; const r = memo[n] ??= score(n, owned); if (r.pts >= 12) good.push(r); }
+  good.sort((a, b) => b.pts - a.pts);
+  const share = pool.size ? good.length / pool.size : 0, best = good[0] ? good[0].pts : 0;
+  const label = share >= 0.15 ? 'go' : share >= 0.07 ? 'maybe' : 'skip';
+  return { label, text: { go: 'Worth it', maybe: 'Maybe', skip: 'Skip' }[label], pool: pool.size, good, share, value: share * 100 + best / 10 };
+}
+function stopPic(e) {
+  const hit = meta.images[e.id] ? e : events.find(x => x.name === e.name && meta.images[x.id]);
+  if (!hit && (byName[e.name] || []).some(c => meta.images[c.id])) return pic(e.name, 'lg', e.tier);  // a place named after an item
+  if (!hit) return h('span', { class: 'pic none lg ' + e.tier }, (e.name[0] || '?').toUpperCase());
+  const img = h('img', { class: 'pic lg ' + e.tier, src: `${meta.imageBase}${hit.id}-${meta.images[hit.id]}.webp`, alt: '', loading: 'lazy' });
+  img.addEventListener('error', () => img.replaceWith(h('span', { class: 'pic none lg ' + e.tier }, (e.name[0] || '?').toUpperCase())));
+  return img;
+}
+function stopCard(e, r, isBest, onX) {
+  const kind = { merchant: 'Merchant', trainer: 'Skill trainer', event: 'Event' }[evKind(e)];
+  return h('div', { class: 'stop' + (isBest ? ' best' : '') },
+    h('div', { class: 'art' }, stopPic(e)),
+    h('div', {}, h('span', { class: 'name' }, e.name), h('span', { class: 'meta' }, `${kind} · ${e.tierLabel || e.tier}${e.heroes.includes('Common') || e.heroes.length > 2 ? '' : ' · ' + e.heroes.join('/')}`),
+      e.text.length ? h('div', { class: 'meta' }, e.text.join(' · ')) : null),
+    h('div', { style: 'text-align:right' }, h('span', { class: 'rate ' + r.label }, r.text), onX && h('div', { class: 'x', onclick: onX }, 'remove')),
+    h('div', { class: 'rows' },
+      e.pools.length ? [
+        h('div', { class: 'lab' }, r.pool ? `${r.good.length} of about ${r.pool} possible cards suit you (${Math.round(r.share * 100)}%)${curDay() ? ' on day ' + curDay() : ''}` : 'Nothing it can offer fits your hero today'),
+        r.good.length ? h('div', { class: 'chips' }, r.good.slice(0, 8).map(g => chip(g.name, 'miss'))) : null] : null,
+      e.options.length ? h('ul', { class: 'opts' }, e.options.slice(0, 8).map(o => h('li', o.card ? { 'data-tip': o.name } : {}, h('b', {}, o.name), o.text.length ? ' — ' + o.text.join(' · ') : '', o.cond ? h('span', { class: 'meta' }, ' (conditional)') : null))) : null));
+}
+function renderStops() {
+  const owned = ownedNames().map(o => o.name), memo = {};
+  const rated = (S.stops || []).filter(k => evByKey[k]).map(k => ({ k, e: evByKey[k], r: rateEvent(evByKey[k], owned, memo) })).sort((a, b) => (b.r.value || 0) - (a.r.value || 0));
+  const box = $('stops'); box.replaceChildren();
+  if (!rated.length) box.append(h('span', { class: 'empty' }, 'No stops entered.'));
+  rated.forEach((x, i) => box.append(stopCard(x.e, x.r, i === 0 && rated.length > 1 && x.r.label !== 'skip' && x.r.label !== 'info' && (x.r.value || 0) > (rated[1].r.value || 0), () => { S.stops = S.stops.filter(k => k !== x.k); save(); render(); })));
+  $('clearStops').classList.toggle('hide', !rated.length);
+  const now = live && live.state === 'active' && S.follow && events.find(e => e.id === live.encounter);
+  $('stopNow').classList.toggle('hide', !now);
+  if (now) $('stopNowBody').replaceChildren(stopCard(now, rateEvent(now, owned, memo), false));
+}
+function renderEvents() {
+  const q = $('evSearch').value.trim().toLowerCase(), kind = $('evKind').value, owned = ownedNames().map(o => o.name), memo = {};
+  const list = evKeys.map(k => evByKey[k]).filter(e => (!kind || evKind(e) === kind) && (!q || e.name.toLowerCase().includes(q) || e.text.join(' ').toLowerCase().includes(q) || e.options.some(o => o.name.toLowerCase().includes(q))))
+    .filter(e => e.heroes.includes('Common') || e.heroes.includes(S.hero))
+    .filter((e, i, arr) => arr.findIndex(x => x.name === e.name) === i)
+    .map(e => ({ ...e, tierLabel: TIERS.filter(t => events.some(x => x.name === e.name && x.tier === t && (x.pools.length || x.options.length))).join('/') }))
+    .map(e => ({ e, r: rateEvent(e, owned, memo) })).sort((a, b) => (b.r.value ?? -1) - (a.r.value ?? -1) || a.e.name.localeCompare(b.e.name));
+  $('evList').replaceChildren(...(list.length ? list.map(x => stopCard(x.e, x.r, false)) : [h('span', { class: 'empty' }, 'Nothing matches.')]));
+}
+function indexEvents() {
+  const usable = events.filter(e => e.pools.length || e.options.length), count = {};
+  for (const e of usable) (count[e.name] ??= new Set()).add(e.tier);
+  evByKey = {}; evKeys = [];
+  for (const e of usable) {
+    const key = count[e.name].size > 1 ? `${e.name} (${e.tier})` : e.name, old = evByKey[key];
+    const fits = x => x.heroes.includes(S.hero) ? 2 : x.heroes.includes('Common') ? 1 : 0;
+    if (!old) evKeys.push(key);
+    if (!old || fits(e) > fits(old)) evByKey[key] = e;
+  }
+}
+
+function showView(v) {
+  S.view = v; save();
+  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  document.querySelectorAll('#tab-run .view').forEach(d => d.classList.toggle('hide', d.dataset.view !== v));
+}
+function tab(name) {
+  for (const t of ['run', 'events', 'monsters', 'heroes', 'mine']) $('tab-' + t).classList.toggle('hide', t !== name);
+  document.querySelectorAll('header button[data-tab]').forEach(b => b.className = b.dataset.tab === name ? 'on' : '');
+  document.querySelector('.hero').classList.toggle('hide', false);
+  if (name === 'events') renderEvents(); if (name === 'monsters') renderMonsters(); if (name === 'heroes') renderHeroes(); if (name === 'mine') renderMine();
+}
+
+async function poll() {
+  try {
+    const r = await (await fetch('/api/run')).json();
+    const before = JSON.stringify(live); live = r.run;
+    if (S.follow && live && live.hero && meta.heroes[live.hero] && S.hero !== live.hero) { S.hero = live.hero; save(); }
+    if (JSON.stringify(live) !== before) {
+      if (before !== 'null' && before && JSON.parse(before).state === 'active' && live && live.state !== 'active') await loadHistory();
+      render();
+    }
+  } catch (e) { $('status').textContent = 'Helper is not running'; }
+}
+async function loadHistory() { history = (await (await fetch('/api/history')).json()).runs; }
+
+(async function init() {
+  const [cards, m] = await Promise.all([fetch('/data/cards.json').then(r => r.json()), fetch('/data/meta.json').then(r => r.json())]);
+  meta = m; encounters = cards.encounters; monsters = cards.monsters || []; events = cards.events || []; tierByDay = cards.tierByDay || {}; allCards = cards.cards;
+  for (const c of cards.cards) { byId[c.id] = c; if (c.spawn !== 'Never' && c.name) (byName[c.name] ??= []).push(c); }
+  for (const c of cards.cards) if (c.name && !byName[c.name]) byName[c.name] = [c];
+  names = Object.keys(byName);
+  S.offers = S.offers.filter(n => byName[n]);
+  $('hero').replaceChildren(...Object.keys(meta.heroes).sort().map(n => h('option', {}, n)));
+  $('hero').onchange = e => { S.hero = e.target.value; S.follow = false; save(); render(); };
+  $('follow').onclick = () => { S.follow = !S.follow; save(); poll().then(render); };
+  $('clearFights').onclick = () => { S.fights = []; save(); render(); };
+  $('clearEnch').onclick = () => { S.enchItem = null; save(); render(); };
+  $('clearOwned').onclick = () => { const k = runKey(); S.manual[k] = []; S.removed[k] = S.follow && live ? live.items.filter(i => !i.sold).map(i => i.inst) : []; save(); render(); };
+  $('restoreOwned').onclick = () => { S.removed[runKey()] = []; save(); render(); };
+  $('clearOffers').onclick = () => { S.offers = []; save(); render(); };
+  document.querySelectorAll('header button[data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
+  skillNames = names.filter(n => byName[n].some(c => c.type === 'Skill'));
+  picker($('skillIn'), n => { if (!S.skillOffers.includes(n)) S.skillOffers.push(n); save(); render(); }, () => skillNames, n => { const c = byName[n].find(x => x.type === 'Skill'); return c.heroes.length > 2 ? 'Common' : c.heroes.join('/'); });
+  $('clearSkills').onclick = () => { S.skillOffers = []; save(); render(); };
+  const monKey = m => `${m.name} (level ${m.level}, ${m.health} health)`, monByKey = {};
+  monsters.filter(m => !m.dup).forEach(m => monByKey[monKey(m)] = m);
+  picker($('fightIn'), n => { const id = monByKey[n].id; if (!S.fights.includes(id)) S.fights.push(id); save(); render(); }, () => Object.keys(monByKey), () => 'Monster');
+  $('slots').onchange = e => { const v = parseInt(e.target.value, 10); if (v > 0) (S.slots ??= {})[runKey()] = Math.min(10, v); else delete (S.slots ??= {})[runKey()]; save(); render(); };
+  $('myHp').onchange = e => { const v = parseInt(e.target.value, 10); if (v > 0) S.hp[runKey()] = v; else delete S.hp[runKey()]; save(); render(); };
+  document.querySelectorAll('#views button').forEach(b => b.onclick = () => showView(b.dataset.view));
+  showView(S.view || 'shop');
+  picker($('enchIn'), n => { S.enchItem = n; save(); renderEnchant(); }, () => names.filter(n => byName[n].some(c => c.type === 'Item' && c.spawn !== 'Never')), n => { const c = card(n); return c.heroes.length > 2 ? 'Common' : c.heroes.join('/'); });
+  picker($('offerIn'), n => { if (!S.offers.includes(n)) S.offers.push(n); save(); render(); });
+  picker($('stopIn'), k => { if (!S.stops.includes(k)) S.stops.push(k); save(); render(); }, () => evKeys, n => ({ merchant: 'Merchant', trainer: 'Skill trainer', event: 'Event' })[evKind(evByKey[n])]);
+  $('clearStops').onclick = () => { S.stops = []; save(); render(); };
+  $('evSearch').oninput = renderEvents; $('evKind').onchange = renderEvents;
+  picker($('ownIn'), n => { (S.manual[runKey()] ??= []).push(n); save(); render(); });
+  $('monLevel').append(...[...new Set(monsters.map(m => m.level))].sort((a, b) => a - b).map(l => h('option', { value: l }, 'Level ' + l)));
+  $('monSearch').oninput = renderMonsters; $('monLevel').onchange = renderMonsters;
+  await loadHistory(); await poll(); render();
+  setInterval(poll, 3000);
+})();
+</script>
+</body>
+</html>
