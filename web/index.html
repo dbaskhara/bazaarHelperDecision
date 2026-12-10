@@ -514,13 +514,14 @@ function tipContent(name) {
   const c = card(name); if (!c) return null;
   const tier = meta.heroes[S.hero] && meta.heroes[S.hero].tiers[name];
   const hero = c.heroes.length > 2 ? 'Common' : c.heroes.join(' / ');
-  const scaled = c.text.some(t => t.includes(' / '));
+  const scaled = c.text.some(t => t.includes(' / ')), ammo = c.tiers.map(t => c.fight[t] && c.fight[t].ammo).filter(Boolean);
   return [
     h('div', { class: 'tiphead' }, pic(name, 'lg'),
       h('div', {}, h('div', { class: 'tipname' }, name, tier && h('span', { class: 'tierb t' + tier, style: 'margin-left:8px' }, tier + ' tier')),
         h('div', { class: 'meta' }, `${hero} · ${c.size} ${c.type}`),
         c.tags.length ? h('div', { class: 'meta' }, c.tags.join(', ')) : null,
-        c.cooldown.length ? h('div', { class: 'meta' }, `Cooldown ${[...new Set(c.cooldown)].length === 1 ? c.cooldown[0] : c.cooldown.join(' / ')} s`) : null)),
+        c.cooldown.length ? h('div', { class: 'meta' }, `Cooldown ${[...new Set(c.cooldown)].length === 1 ? c.cooldown[0] : c.cooldown.join(' / ')} s`) : null,
+        ammo.length ? h('div', { class: 'meta' }, `Ammo ${new Set(ammo).size === 1 ? ammo[0] : ammo.join(' / ')}`) : null)),
     c.text.length ? h('ul', { class: 'tiptext' }, c.text.map(t => h('li', {}, t))) : h('div', { class: 'meta' }, 'No description.'),
     scaled || new Set(c.cooldown).size > 1 ? h('div', { class: 'meta tipfoot' }, 'Values by tier: ' + c.tiers.join(' / ')) : h('div', { class: 'meta tipfoot' }, 'Starts at ' + c.tier),
   ];
@@ -640,14 +641,115 @@ function withEnch(fx, c, ench, tier) {
   else if ((m = text.match(/^(Slow|Haste|Freeze) (an|[\d \/]+) items? ([\d. \/]+) second/))) f[m[1].toLowerCase()] = [pickNum(m[3], idx), m[2] === 'an' ? 1 : pickNum(m[2], idx)];
   return f;
 }
-function fightItems(list) {   // list of {id, tier, ench} -> items that can act, plus how many cannot be simulated
-  const out = []; let skipped = 0;
+// ---------- ammo ----------
+// An item with ammo stops when it is empty, so its strength is counted over a typical fight, not as if it fired forever.
+const FIGHT_LEN = 20;      // seconds of a typical fight
+const fxOf = (c, tier) => c.fight[tier] || c.fight[c.tier] || Object.values(c.fight)[0];
+const powerOf = f => (f.dmg || 0) + (f.shield || 0) + (f.heal || 0) + 4 * ((f.burn || 0) + (f.poison || 0) + (f.regen || 0));
+const hasTag = (c, tag) => !tag || c.tags.includes(tag);
+function ammoSpec(c, tier) {     // what the card's text says about ammo, with the numbers of its tier
+  ammoSpec.cache ??= new Map(); const ck = c.id + '|' + tier; if (ammoSpec.cache.has(ck)) return ammoSpec.cache.get(ck);
+  const idx = Math.max(0, c.tiers.indexOf(tier)), num = s => s ? pickNum(s, idx) : Infinity, sp = { reload: [], max: [] };
+  for (const t of c.text) {
+    let m;
+    if ((m = t.match(/^Reload adjacent (\w+)/))) sp.reload.push({ who: 'adj', n: Infinity, tag: m[1] === 'items' ? null : m[1].replace(/s$/, '') });
+    else if ((m = t.match(/^Reload the item to the (left|right)(?: ([\d \/]+) Ammo)?/))) sp.reload.push({ who: m[1], n: num(m[2]) });
+    else if ((m = t.match(/^Reload (?:all )?your items(?: ([\d \/]+) Ammo)?/))) sp.reload.push({ who: 'all', n: num(m[1]) });
+    else if ((m = t.match(/^Reload (an|[\d \/]+) item/))) sp.reload.push({ who: 'some', n: Infinity, count: m[1] === 'an' ? 1 : pickNum(m[1], idx) });
+    else if (/^Reload this/.test(t)) sp.reload.push({ who: 'self', n: Infinity });
+    else if ((m = t.match(/^Your (\w+s) have \+([\d \/]+) (?:Max )?Ammo/))) sp.max.push(m[1] === 'items' ? { who: 'all', n: pickNum(m[2], idx) } : { who: 'tag', tag: m[1].replace(/s$/, ''), n: pickNum(m[2], idx) });
+    else if ((m = t.match(/^Your leftmost Ammo (item|Weapon) has .*\+([\d \/]+) Max Ammo/))) sp.max.push({ who: 'leftmost', tag: m[1] === 'Weapon' ? 'Weapon' : null, n: pickNum(m[2], idx) });
+    else if ((m = t.match(/^The Ammo item to the left has .*\+([\d \/]+) Max Ammo/))) sp.max.push({ who: 'left', n: pickNum(m[1], idx) });
+    else if ((m = t.match(/^If you have (?:exactly|only) one (\w+), it has \+([\d \/]+) Max Ammo/))) sp.max.push({ who: 'one', tag: m[1], n: pickNum(m[2], idx) });
+    else if ((m = t.match(/^This has \+([\d \/]+) Max Ammo for each (\w+) you have/))) sp.max.push({ who: 'each', tag: m[2], n: pickNum(m[1], idx) });
+    else if (/^This has Multicast equal to its (current )?ammo/i.test(t)) sp.multi = 'set';
+    else if (/^This has \+ ?Multicast equal to its ammo/i.test(t)) sp.multi = 'add';
+    else if (/spend all its Ammo/i.test(t)) sp.spendAll = true;
+    else if (/^Deal Damage equal to this item's ammo/i.test(t)) sp.per = ['dmg', 1];
+    else if ((m = t.match(/^Shield equal to ([\d \/]+) times this item's Ammo/))) sp.per = ['shield', pickNum(m[1], idx)];
+    else if (/^Deal Damage equal to double this item's Max Ammo/.test(t)) sp.perMax = ['dmg', 2];
+    else if (/^When you Reload this, it gains \+1 Multicast/.test(t)) sp.reloadMulti = true;
+  }
+  sp.self = sp.reload.some(r => r.who === 'self');      // reloads itself on every use: never empty
+  ammoSpec.cache.set(ck, sp); return sp;
+}
+function ammoOf(c, tier, extra) { const fx = fxOf(c, tier); return fx && fx.ammo && !ammoSpec(c, tier).self ? fx.ammo + (extra || 0) : Infinity; }
+function dryAt(c, tier, extra) {      // seconds into a fight when the item is out of ammo (null: never)
+  const fx = fxOf(c, tier), a = ammoOf(c, tier, extra); return a === Infinity ? null : Math.round(fx.cd * (ammoSpec(c, tier).spendAll ? 1 : a) * 10) / 10;
+}
+function useRate(c, tier, extra) {      // uses per second over a typical fight
+  const fx = fxOf(c, tier); if (!fx) return 0;
+  return Math.min(1 / fx.cd, (ammoSpec(c, tier).spendAll ? 1 : ammoOf(c, tier, extra)) / FIGHT_LEN);
+}
+function perSec(c, tier, extra, refill) {      // strength per second over a typical fight; extra = max ammo added by something else, refill = ammo handed back by reloads
+  const fx = fxOf(c, tier); if (!fx) return 0;
+  const sp = ammoSpec(c, tier), max = ammoOf(c, tier, extra);
+  if (max === Infinity) return powerOf(fx) * (fx.multi || 1) / fx.cd;
+  const base = sp.perMax ? { ...fx, [sp.perMax[0]]: sp.perMax[1] * max } : fx;
+  let total = 0;
+  for (let left = FIGHT_LEN / fx.cd, ammo = max; left > 1e-9 && ammo > 1e-9; left--) {
+    const f = sp.per ? { ...base, [sp.per[0]]: sp.per[1] * ammo } : base, multi = sp.multi === 'set' ? ammo : (f.multi || 1) + (sp.multi === 'add' ? ammo : 0);
+    total += Math.min(1, left, ammo) * powerOf(f) * multi; ammo = sp.spendAll ? 0 : ammo - 1;
+    const back = Math.min(refill || 0, max - ammo); ammo += back; refill -= back;
+  }
+  return total / FIGHT_LEN;
+}
+function ammoBonus(x, skills, its) {      // max ammo an item gets from your skills and from its own text. x, its: {c, tier}
+  const fx = fxOf(x.c, x.tier); if (!fx || !fx.ammo) return 0;
+  const users = its.filter(o => (fxOf(o.c, o.tier) || {}).ammo); let n = 0;
+  for (const r of ammoSpec(x.c, x.tier).max) if (r.who === 'each') n += r.n * its.filter(o => hasTag(o.c, r.tag)).length;
+  for (const s of skills) for (const r of ammoSpec(s.c, s.tier).max) {
+    if (r.who === 'all' || (r.who === 'tag' && hasTag(x.c, r.tag))) n += r.n;
+    else if (r.who === 'one' && hasTag(x.c, r.tag) && its.filter(o => hasTag(o.c, r.tag)).length === 1) n += r.n;
+    else if (r.who === 'leftmost' && hasTag(x.c, r.tag)) n += r.n / users.filter(o => hasTag(o.c, r.tag)).length;      // only one item gets it
+  }
+  return n;
+}
+function ammoHelp(x, others, bonus) {      // strength per second this item adds to your other ammo items by reloading them or raising their max ammo
+  const sp = ammoSpec(x.c, x.tier), fx = fxOf(x.c, x.tier); if (!sp.reload.length && !sp.max.length) return { gain: 0, who: [] };
+  const users = others.filter(o => ammoOf(o.c, o.tier) < Infinity), got = new Map();
+  const gain = (o, n, refill) => perSec(o.c, o.tier, bonus(o) + n, refill) - perSec(o.c, o.tier, bonus(o));
+  const give = (list, n, k) => list.map(o => [o, typeof n === 'function' ? gain(o, 0, n(o)) : gain(o, n)]).sort((a, b) => b[1] - a[1]).slice(0, k).forEach(([o, g]) => { if (g > 0) got.set(o, (got.get(o) || 0) + g); });
+  for (const r of sp.max) {
+    if (r.who === 'all') give(users, r.n, 99);
+    else if (r.who === 'tag') give(users.filter(o => hasTag(o.c, r.tag)), r.n, 99);
+    else if (r.who === 'leftmost' || r.who === 'left') give(users.filter(o => hasTag(o.c, r.tag)), r.n, 1);
+    else if (r.who === 'one' && others.filter(o => hasTag(o.c, r.tag)).length === 1) give(users.filter(o => hasTag(o.c, r.tag)), r.n, 1);
+  }
+  if (fx) for (const r of sp.reload) {      // every use hands back ammo, never above the item's max
+    const times = FIGHT_LEN / fx.cd, n = o => times * Math.min(r.n, fxOf(o.c, o.tier).ammo + bonus(o));
+    if (r.who === 'all') give(users, n, 99);
+    else if (r.who === 'adj') give(users.filter(o => hasTag(o.c, r.tag)), n, 2);
+    else if (r.who === 'left' || r.who === 'right') give(users, n, 1);
+    else if (r.who === 'some') give(users, n, r.count);
+  }
+  return { gain: [...got.values()].reduce((a, b) => a + b, 0), who: [...got.keys()].map(o => o.c.name) };
+}
+function fightItems(list, skills) {   // list of {id, tier, ench} in board order -> items that can act, plus how many cannot be simulated
+  const all = [];
   for (const i of list) {
     const c = byId[i.id]; if (!c || c.type !== 'Item') continue;
-    let fx = c.fight[i.tier] || c.fight[c.tier] || Object.values(c.fight)[0];
+    let fx = fxOf(c, i.tier);
     if (fx && i.ench) fx = withEnch(fx, c, i.ench, i.tier);
-    if (!fx || Object.keys(fx).every(k => ['cd', 'multi', 'crit', 'ammo', 'ls'].includes(k))) { skipped++; continue; }
-    out.push({ fx, p: 0, haste: 0, slow: 0, freeze: 0, ammo: fx.ammo || Infinity });
+    all.push({ c, fx, pos: all.length, sp: ammoSpec(c, i.tier) });
+  }
+  // max ammo given by other items and by skills
+  const users = all.filter(x => x.fx && x.fx.ammo), add = (x, n) => { if (x && x.fx && x.fx.ammo) x.fx = { ...x.fx, ammo: x.fx.ammo + n }; };
+  const rules = [...all.flatMap(x => x.sp.max.map(r => ({ r, x }))), ...(skills || []).flatMap(k => { const c = byId[k.id]; return c ? ammoSpec(c, k.tier || c.tier).max.map(r => ({ r })) : []; })];
+  for (const { r, x } of rules) {
+    if (r.who === 'all') users.forEach(u => add(u, r.n));
+    else if (r.who === 'tag') users.filter(u => hasTag(u.c, r.tag)).forEach(u => add(u, r.n));
+    else if (r.who === 'leftmost') add(users.find(u => hasTag(u.c, r.tag)), r.n);
+    else if (r.who === 'left' && x) add(all[x.pos - 1], r.n);
+    else if (r.who === 'one') { const t = all.filter(u => hasTag(u.c, r.tag)); if (t.length === 1) add(t[0], r.n); }
+    else if (r.who === 'each' && x) add(x, r.n * all.filter(u => hasTag(u.c, r.tag)).length);
+  }
+  const out = []; let skipped = 0;
+  for (const x of all) {
+    let fx = x.fx; if (fx && fx.ammo && x.sp.perMax) fx = { ...fx, [x.sp.perMax[0]]: x.sp.perMax[1] * fx.ammo };
+    const acts = fx && (x.sp.reload.length || (x.sp.per && fx.ammo) || !Object.keys(fx).every(k => ['cd', 'multi', 'crit', 'ammo', 'ls'].includes(k)));
+    if (!acts) { skipped++; continue; }
+    out.push({ fx, sp: x.sp, pos: x.pos, tags: x.c.tags, p: 0, haste: 0, slow: 0, freeze: 0, ammo: fx.ammo || Infinity, max: fx.ammo || Infinity, more: 0, dry: 0, idle: 0 });
   }
   return { items: out, skipped };
 }
@@ -656,9 +758,21 @@ function simFight(mine, myMax, theirs, theirMax) {
   const B = { hp: theirMax, max: theirMax, shield: 0, burn: 0, poison: 0, regen: 0, items: theirs.map(i => ({ ...i })) };
   const hit = (to, d) => { const a = Math.min(to.shield, d); to.shield -= a; to.hp -= d - a; };
   const spread = (side, key, v) => { const n = side.items.length; if (n) for (const it of side.items) it[key] += v[0] * Math.min(1, v[1] / n); };
-  const fire = (me, foe, f) => {
+  const reload = (me, it, r) => {
+    const open = me.items.filter(x => x.max < Infinity && x.ammo < x.max);
+    const to = r.who === 'self' ? open.filter(x => x === it) : r.who === 'all' ? open
+      : r.who === 'adj' ? open.filter(x => Math.abs(x.pos - it.pos) === 1 && (!r.tag || x.tags.includes(r.tag)))
+      : r.who === 'left' ? open.filter(x => x.pos === it.pos - 1) : r.who === 'right' ? open.filter(x => x.pos === it.pos + 1)
+      : open.filter(x => x !== it).sort((a, b) => a.ammo - b.ammo).slice(0, r.count);      // "reload N items": the emptiest first
+    for (const x of to) { x.ammo = Math.min(x.max, x.ammo + r.n); if (x.sp.reloadMulti) x.more++; }
+  };
+  const fire = (me, foe, it, t) => {
+    const sp = it.sp, a = it.ammo, lim = a < Infinity; let f = it.fx;
+    if (sp.per && lim) f = { ...f, [sp.per[0]]: sp.per[1] * a };
+    const casts = (sp.multi === 'set' && lim ? a : (f.multi || 1) + (sp.multi === 'add' && lim ? a : 0)) + it.more;
     const crit = 1 + Math.min(100, f.crit || 0) / 100;
-    for (let k = 0; k < (f.multi || 1); k++) {
+    if (lim) it.ammo = sp.spendAll ? 0 : a - 1;      // one ammo per use, however many casts
+    for (let k = 0; k < casts; k++) {
       if (f.dmg) { hit(foe, f.dmg * crit); if (f.ls) me.hp = Math.min(me.max, me.hp + f.dmg * crit); }
       if (f.burn) foe.burn += f.burn * crit;
       if (f.poison) foe.poison += f.poison * crit;
@@ -669,6 +783,8 @@ function simFight(mine, myMax, theirs, theirMax) {
       if (f.slow) spread(foe, 'slow', f.slow);
       if (f.freeze) spread(foe, 'freeze', f.freeze);
     }
+    for (const r of sp.reload) reload(me, it, r);
+    if (it.ammo <= 0 && !it.dry) it.dry = t;
   };
   const dt = 0.1; let t = 0, storm = 1, nextStorm = 30, stormGap = 0.25;
   for (let step = 1; step <= 900 && A.hp > 0 && B.hp > 0; step++) {
@@ -677,7 +793,8 @@ function simFight(mine, myMax, theirs, theirMax) {
       if (it.freeze > 0) { it.freeze -= dt; continue; }
       it.p += dt * (it.haste > 0 ? 2 : 1) * (it.slow > 0 ? 0.5 : 1);
       if (it.haste > 0) it.haste -= dt; if (it.slow > 0) it.slow -= dt;
-      if (it.p >= it.fx.cd - 1e-9 && it.ammo > 0) { it.p -= it.fx.cd; it.ammo--; fire(me, foe, it.fx); }
+      if (it.ammo <= 0) { if (it.p >= it.fx.cd - 1e-9) { it.p = it.fx.cd; it.idle += dt; } continue; }      // empty: stays charged and waits for a reload
+      if (it.p >= it.fx.cd - 1e-9) { it.p -= it.fx.cd; fire(me, foe, it, t); }
     }
     for (const s of [A, B]) {
       if (step % 5 === 0 && s.burn > 0) { const a = Math.min(s.shield, s.burn / 2); s.shield -= a; s.hp -= s.burn - a * 2; s.burn -= Math.max(1, Math.ceil(s.burn * 0.03)); if (s.burn < 0) s.burn = 0; }
@@ -687,24 +804,49 @@ function simFight(mine, myMax, theirs, theirMax) {
   }
   const a = Math.max(0, A.hp) / A.max, b = Math.max(0, B.hp) / B.max;
   const kind = A.hp > 0 && B.hp <= 0 ? (a >= 0.3 ? 'win' : 'close') : B.hp > 0 && A.hp <= 0 ? (b <= 0.2 ? 'close' : 'loss') : 'close';
-  return { kind, t, mine: a, theirs: b, won: A.hp > 0 && B.hp <= 0 };
+  const dry = A.items.filter(i => i.idle >= 2);      // sat loaded-out for a while, not just between two reloads
+  return { kind, t, mine: a, theirs: b, won: A.hp > 0 && B.hp <= 0, dry: dry.length, dryAt: dry.length ? Math.min(...dry.map(i => i.dry)) : null };
 }
 function boardSlots() { return S.slots && S.slots[runKey()] || Math.min(10, 4 + 2 * ((live && S.follow ? live.level || 1 : 1) - 1)); }
 function pickBoard(extra) {      // best set of items that fits the board, taken from everything held (plus `extra` names), then ordered
   const owned = [...ownedNames(), ...(extra || []).map(name => ({ name }))], all = owned.map(o => o.name), slots = boardSlots();
   const ck = JSON.stringify([S.hero, slots, owned.map(o => [o.name, o.tier])]); pickBoard.cache ??= new Map(); if (pickBoard.cache.has(ck)) return pickBoard.cache.get(ck);
   if (pickBoard.cache.size > 40) pickBoard.cache.clear();
-  const pool = owned.map(o => { const c = card(o.name); return c && c.type === 'Item' && !isLoot(c) ? { ...c, tier: o.tier || c.tier } : null; }).filter(Boolean).map(c => {
-    const fx = c.fight[c.tier] || Object.values(c.fight)[0], w = WIDTH[c.size] || 1;
-    const power = fx ? (fx.dmg || 0) + (fx.shield || 0) + (fx.heal || 0) + 4 * ((fx.burn || 0) + (fx.poison || 0) + (fx.regen || 0)) : 0;
-    return { c, w, val: 4 + 4 * Math.max(0, RANK.indexOf(c.tier)) + score(c.name, all).pts + (fx ? 3 + 4 * Math.log10(1 + power * (fx.multi || 1) / fx.cd) : 0) };
+  const held = owned.map(o => { const c = card(o.name); return c ? { c, tier: o.tier || c.tier } : null; }).filter(Boolean);
+  const skills = held.filter(x => x.c.type === 'Skill'), its = held.filter(x => x.c.type === 'Item' && !isLoot(x.c)), bonus = o => ammoBonus(o, skills, its);
+  const pool = its.map(x => {
+    const c = { ...x.c, tier: x.tier }, fx = fxOf(c, c.tier);
+    // strength over a typical fight: an item with ammo stops when it is empty
+    return { c, x, w: WIDTH[c.size] || 1, base: 4 + 4 * Math.max(0, RANK.indexOf(c.tier)) + score(c.name, all).pts, own: fx ? perSec(c, c.tier, bonus(x)) : null };
   });
-  // knapsack over slot widths
-  const best = Array.from({ length: slots + 1 }, () => ({ v: 0, set: [] }));
-  pool.forEach((it, i) => { for (let cap = slots; cap >= it.w; cap--) { const cand = best[cap - it.w].v + it.val; if (cand > best[cap].v) best[cap] = { v: cand, set: [...best[cap - it.w].set, i] }; } });
-  const chosen = best[slots].set, on = chosen.map(i => pool[i]), off = pool.filter((_, i) => !chosen.includes(i));
+  // a reloader (or a max ammo giver) is worth what it gives to the ammo items that are on the board with it
+  const noHelp = { gain: 0, who: [] }, helper = pool.map(p => { const sp = ammoSpec(p.c, p.c.tier); return sp.reload.length + sp.max.length > 0; });
+  const valOf = (i, set) => { const p = pool[i], help = helper[i] ? ammoHelp(p.x, set.filter(j => j !== i).map(j => its[j]), bonus) : noHelp; return { help, val: p.base + (p.own === null ? 0 : 3 + 4 * Math.log10(1 + p.own + help.gain)) }; };
+  const totalOf = set => set.reduce((t, i) => t + valOf(i, set).val, 0), width = set => set.reduce((n, i) => n + pool[i].w, 0);
+  const knap = vals => {      // knapsack over slot widths
+    const best = Array.from({ length: slots + 1 }, () => ({ v: 0, set: [] }));
+    pool.forEach((it, i) => { for (let cap = slots; cap >= it.w; cap--) { const cand = best[cap - it.w].v + vals[i]; if (cand > best[cap].v) best[cap] = { v: cand, set: [...best[cap - it.w].set, i] }; } });
+    return best[slots].set;
+  };
+  const everyone = pool.map((_, i) => i);
+  let chosen = knap(everyone.map(i => valOf(i, everyone).val)), total = totalOf(chosen);
+  if (helper.some(Boolean)) {
+    const alone = knap(everyone.map(i => valOf(i, [i]).val)), t = totalOf(alone); if (t > total) { chosen = alone; total = t; }
+    // a helper only counts next to what it helps: swap an item in, for up to two on the board, while the board gets better
+    for (let moved = true, pass = 0; moved && pass < 30; pass++) {
+      moved = false;
+      const outs = [[], ...chosen.map(x => [x]), ...chosen.flatMap((x, k) => chosen.slice(k + 1).map(y => [x, y]))];
+      search: for (const add of everyone.filter(i => !chosen.includes(i))) for (const o of outs) {
+        const next = [...chosen.filter(i => !o.includes(i)), add]; if (width(next) > slots) continue;
+        const t = totalOf(next); if (t > total + 1e-9) { chosen = next; total = t; moved = true; break search; }
+      }
+    }
+  }
+  chosen.sort((x, y) => x - y);
+  pool.forEach((p, i) => Object.assign(p, valOf(i, chosen.includes(i) ? chosen : [...chosen, i])));
+  const on = chosen.map(i => pool[i]), off = pool.filter((_, i) => !chosen.includes(i));
   const items = on.map(x => x.c), r = bestOrder(items);
-  const v = { slots, used: on.reduce((n, x) => n + x.w, 0), items, r, off, on, total: best[slots].v };
+  const v = { slots, used: on.reduce((n, x) => n + x.w, 0), items, r, off, on, total };
   pickBoard.cache.set(ck, v); return v;
 }
 function shopFit(name) {      // what buying this does to the best board: gets a slot or not, and what it pushes out
@@ -736,12 +878,14 @@ function sellAdvice() {      // name -> reasons, for items that did not make the
     if (!x.c.heroes.includes(S.hero) && !x.c.heroes.includes('Common') && x.c.heroes.length <= 2) why.push(`${x.c.heroes[0]} card, not made for ${S.hero}`);
     else why.push(`No tier rating for ${S.hero} and in none of the build guides`);
     why.push(`${x.c.tier} rarity` + (x.c.tiers.indexOf(x.c.tier) === 0 && x.c.tiers.length > 1 ? ' (lowest it comes in)' : ''));
+    const dry = dryAt(x.c, x.c.tier); if (dry && dry < FIGHT_LEN) why.push(`Only ${fxOf(x.c, x.c.tier).ammo} ammo: empty about ${dry}s into a fight`);
     if (outVal && x.val >= 0.9 * outVal) why.push('Close call: worth nearly as much as what it would replace');
     out[n] = why;
   }
   return out;
 }
-function myBoard() { return pickBoard().items.map(c => ({ id: c.id, tier: c.tier })); }
+function myBoard() { const P = pickBoard(); return P.r.order.map(i => P.items[i]).map(c => ({ id: c.id, tier: c.tier })); }      // in board order: reloads care who is next to whom
+function mySkills() { return ownedNames().map(o => { const c = card(o.name); return c && c.type === 'Skill' ? { id: c.id, tier: o.tier || c.tier } : null; }).filter(Boolean); }
 function myBoardOld() {
   const key = runKey(), out = [];
   if (S.follow && live) for (const it of live.items) {
@@ -752,7 +896,7 @@ function myBoardOld() {
   return out;
 }
 function verdictOf(m) {
-  const mine = fightItems(myBoard()), theirs = fightItems(m.items);
+  const mine = fightItems(myBoard(), mySkills()), theirs = fightItems(m.items, m.skills);
   if (!mine.items.length) return null;
   return { ...simFight(mine.items, myHp(), theirs.items, m.health || 1), mySkipped: mine.skipped, theirSkipped: theirs.skipped, skills: m.skills.length };
 }
@@ -779,7 +923,7 @@ function verdictEl(m) {
   const r = verdictOf(m);
   if (!r) return h('div', { class: 'verdict' }, h('span', { class: 'meta' }, 'Add your items to get a fight estimate.'));
   const pct = x => Math.round(x * 100) + '%';
-  const notes = [r.mySkipped && `${r.mySkipped} of your items not counted`, r.theirSkipped && `${r.theirSkipped} of theirs not counted`, r.skills && `${r.skills} monster skill${r.skills > 1 ? 's' : ''} ignored`].filter(Boolean).join(' · ');
+  const notes = [r.dry && `${r.dry} of your items ran out of ammo (first after ${Math.round(r.dryAt)}s)`, r.mySkipped && `${r.mySkipped} of your items not counted`, r.theirSkipped && `${r.theirSkipped} of theirs not counted`, r.skills && `${r.skills} monster skill${r.skills > 1 ? 's' : ''} ignored`].filter(Boolean).join(' · ');
   return h('div', { class: 'verdict ' + r.kind },
     h('b', { class: 'v' }, { win: 'Likely win', close: 'Close fight', loss: 'Likely loss' }[r.kind] + ` · ${Math.round(winChance(r) * 100)}%`),
     h('span', {}, r.won ? `You win in about ${Math.round(r.t)}s with ${pct(r.mine)} health left` : r.theirs <= 0 ? `Both go down at about ${Math.round(r.t)}s` : `You go down at about ${Math.round(r.t)}s; monster still at ${pct(r.theirs)} health`),
@@ -802,7 +946,7 @@ function lootRule(c) {      // what selling this loot does, read from its text
   const t = c.text.find(x => /When you sell this/.test(x)) || c.text[0] || '';
   let m;
   if ((m = t.match(/your leftmost (Poison|Regen|Shield|Burn|Heal|Freeze) item/))) return { t, kind: 'stat', stat: LOOT_KIND[m[1]], word: m[1] };
-  if (/your leftmost Ammo item/.test(t)) return { t, kind: 'ammo' };
+  if ((m = t.match(/your leftmost Ammo item(?: permanently gains ([\d \/]+) Max Ammo)?/))) return { t, kind: 'ammo', nums: m[1] };
   if (/your leftmost Weapon permanently gains Lifesteal/.test(t)) return { t, kind: 'lifesteal' };
   if (/your leftmost Weapon/.test(t)) return { t, kind: 'weapon' };
   if (/upgrade your leftmost item/.test(t)) return { t, kind: 'upgrade' };
@@ -820,9 +964,9 @@ function lootTargets(lootCard) {
   for (const o of ownedNames()) {
     const c = card(o.name); if (!c || c.type !== 'Item' || isLoot(c)) continue;
     const tier = o.tier || c.tier, fx = c.fight[tier] || Object.values(c.fight)[0], why = []; let pts = 0;
-    const rate = fx ? (fx.multi || 1) / fx.cd : 0;      // uses per second
-    const power = fx ? (fx.dmg || 0) + (fx.shield || 0) + (fx.heal || 0) + 4 * ((fx.burn || 0) + (fx.poison || 0) + (fx.regen || 0)) : 0;
-    const uses = () => { pts += 20 * rate; why.push(`Used every ${fx.cd}s${(fx.multi || 1) > 1 ? ` ×${fx.multi}` : ''}, so the bonus lands often`); };
+    const rate = fx ? (fx.multi || 1) * useRate(c, tier) : 0;      // uses per second over a typical fight (ammo runs out)
+    const power = fx ? powerOf(fx) : 0, dry = dryAt(c, tier), short = dry && dry < FIGHT_LEN;
+    const uses = () => { pts += 20 * rate; why.push(short ? `Only ${fx.ammo} ammo: empty about ${dry}s into a fight, so the bonus lands few times` : `Used every ${fx.cd}s${(fx.multi || 1) > 1 ? ` ×${fx.multi}` : ''}, so the bonus lands often`); };
     if (rule.kind === 'stat') {
       const has = fx && fx[rule.stat]; if (!has && !c.hidden.includes(rule.word)) continue;
       if (!has) { pts += 1; why.push(`Counts as a ${rule.word} item, but its ${rule.word} is not on its own cooldown`); } else uses();
@@ -831,14 +975,18 @@ function lootTargets(lootCard) {
       if (fx && fx.dmg) { if (rule.kind === 'lifesteal') { pts += 0.5 * fx.dmg * rate; why.push(`Deals ${fx.dmg} damage every ${fx.cd}s, all of it would heal you`); } else uses(); } else { pts += 1; why.push('A Weapon, but it has no damage on its own cooldown'); }
     } else if (rule.kind === 'ammo') {
       if (!fx || !fx.ammo) continue;
-      pts += 10 / fx.ammo + power / 20; why.push(`Only ${fx.ammo} ammo now, so extra shots matter`);
+      const n = rule.nums ? pickNum(rule.nums, Math.max(0, lootCard.tiers.indexOf(lootCard.tier))) : 1;
+      const gain = perSec(c, tier, n) - perSec(c, tier), more = (fx.multi || 1) * (useRate(c, tier, n) - useRate(c, tier)) * FIGHT_LEN;
+      pts += 1 / fx.ammo + power / 20 + gain + 4 * more;
+      why.push(dry === null ? 'Reloads itself, so extra ammo adds nothing' : short ? `${fx.ammo} ammo: empty about ${dry}s into a fight. +${n} ammo gives about ${Math.round(more * 10) / 10} more use${more > 1.05 ? 's' : ''} per fight` : `Its ${fx.ammo} ammo already lasts about ${dry}s, so extra ammo only helps in long fights`);
     } else if (rule.kind === 'crit' || rule.kind === 'cooldown') {
       if (!fx) continue;
       pts += power * rate; why.push(`${rule.kind === 'crit' ? 'Crit' : 'A shorter cooldown'} scales with strength: about ${Math.round(power * rate * 10) / 10} value per second`);
+      if (short) why.push(rule.kind === 'cooldown' ? `Only ${fx.ammo} ammo: a shorter cooldown just empties it sooner` : `Only ${fx.ammo} ammo: empty about ${dry}s into a fight`);
     } else if (rule.kind === 'upgrade') {
       const i = c.tiers.indexOf(tier), lootRank = RANK.indexOf(lootCard.tier);
       if (i < 0 || i >= c.tiers.length - 1 || RANK.indexOf(tier) >= lootRank) continue;
-      const nx = c.fight[c.tiers[i + 1]], gain = nx && fx ? ((nx.dmg || 0) + (nx.shield || 0) + (nx.heal || 0) + 4 * ((nx.burn || 0) + (nx.poison || 0) + (nx.regen || 0))) * (nx.multi || 1) / nx.cd - power * rate : 0;
+      const nx = c.fight[c.tiers[i + 1]], gain = nx && fx ? perSec(c, c.tiers[i + 1]) - perSec(c, tier) : 0;
       pts += 4 + Math.max(0, gain); why.push(`${tier} → ${c.tiers[i + 1]}` + (gain > 0 ? `: gains about ${Math.round(gain * 10) / 10} value per second` : ': the gain is in its text, not in a number the helper can compare'));
     } else if (rule.kind === 'transform') {
       const sc = score(o.name, all); pts += 30 - sc.pts - (onBoard.has(o.name) ? 15 : 0);
@@ -888,6 +1036,10 @@ function fitFor(line, n) {       // how much item n gains from being where this 
   const tags = ALL_TAGS.filter(t => new RegExp('\\b' + t + 's?\\b').test(line));
   if (tags.length && !tags.some(t => n.tags.includes(t))) return 0;
   let v = tags.length ? 3 : 1;
+  if (/\bReload\b|Max Ammo/i.test(line)) {      // only an item with ammo gains; the sooner it runs empty, the more
+    const dry = dryAt(n, n.tier); if (!dry) return 0;
+    return 3 + Math.min(4, FIGHT_LEN / dry) + Math.min(2, Math.log10(1 + powerOf(fx)) / 1.5);
+  }
   if (/Haste|Charge|Cooldown|Multicast|Crit|uses?\b|Slow|Freeze|Reload|Ammo/i.test(line) && !fx) return tags.length ? 1 : 0.2;
   for (const [w, k] of Object.entries(FX_WORDS)) if (new RegExp('\\b' + w).test(line)) v += fx && fx[k] ? 2 : -0.5;
   if (fx && fx.cd) v += 0.5 + Math.min(2, Math.log10(1 + (fx.dmg || 0) + (fx.shield || 0) + (fx.heal || 0) + 4 * ((fx.burn || 0) + (fx.poison || 0) + (fx.regen || 0))) / 1.5);   // stronger items gain more from a boost
@@ -943,6 +1095,12 @@ function renderBoardOrder() {
   const row = h('div', { class: 'order' }, h('span', { class: 'meta' }, 'Left'), r.order.flatMap((it, k) => [k ? h('span', { class: 'arrow' }, '›') : null, chip(items[it].name, 'own', null, items[it].tier)]), h('span', { class: 'meta' }, 'Right'));
   const head = [h('div', { class: 'lab grp' }, `Put on the board · ${P.used} of ${P.slots} slots`), row,
     h('div', { class: 'lab grp' }, `Keep in the stash · ${P.off.length}`), h('div', { class: 'chips' }, P.off.length ? P.off.map(x => chip(x.c.name, 'stash', null, x.c.tier)) : h('span', { class: 'empty' }, 'Nothing: everything fits.'))];
+  const fedAll = new Set(P.on.flatMap(x => x.help.who));
+  const ammoNotes = P.on.flatMap(x => { const d = dryAt(x.c, x.c.tier), out = [];
+    if (d && d < FIGHT_LEN && !fedAll.has(x.c.name)) out.push(h('li', {}, h('b', {}, x.c.name), ` — ${fxOf(x.c, x.c.tier).ammo} ammo: empty about ${d}s into a fight unless something reloads it`));
+    const fed = x.help.who.filter(n => P.items.some(i => i.name === n)); if (fed.length) out.push(h('li', {}, h('b', {}, x.c.name), ` — keeps ${fed.join(', ')} supplied with ammo`));
+    return out; });
+  if (ammoNotes.length) head.push(h('div', { class: 'lab grp' }, 'Ammo'), h('ul', { class: 'why' }, ammoNotes));
   if (!r.rules.length) return box.replaceChildren(...head, h('p', { class: 'meta' }, 'None of the chosen items cares about position, so any order works. A skill that names your leftmost or rightmost item can still change that; skills are not in the game log.'));
   const nm = pos => pos >= 0 && pos < r.order.length ? items[r.order[pos]].name : null;
   const why = r.rules.map(u => {
