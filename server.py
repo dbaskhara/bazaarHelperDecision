@@ -24,13 +24,29 @@ HERO_ALIAS = {"Hero8": "The Dragons"}
 RE_TS = re.compile(r"^\[(\d\d:\d\d:\d\d)\.\d+\] ")
 RE_HERO = re.compile(r"Changing EHero to (\w+)")
 RE_BUY = re.compile(r"Card Purchased: InstanceId: (\w{3})_(\S+) - TemplateId(\S+) - Target:(\w+?)_(\d+) - Section(\w+)")
-RE_UP = re.compile(r"Upgraded Card (itm_\S+) Tier from: \w+ to: (\w+)")
+RE_UP = re.compile(r"Upgraded Card ((?:itm|skl)_\S+) Tier from: \w+ to: (\w+)")
 RE_TRANS = re.compile(r"Transformed: (\S+) into: (itm_\S+)")
 RE_SOLD = re.compile(r"Sold Card (itm_\S+) for (\d+) gold")
 RE_STATE = re.compile(r"State changed from \[\w+\] to \[(\w+)\]")
 
 _lock = threading.Lock()
 _cache = {}  # path -> (size, mtime, runs)
+_card_info = None  # id -> (tiers, is_loot)
+
+
+def card_info():
+    global _card_info
+    if _card_info is not None:
+        return _card_info
+    info = {}
+    try:
+        with open(os.path.join(DATA, "cards.json"), "r", encoding="utf-8") as f:
+            for c in json.load(f).get("cards", []):
+                info[c["id"]] = (c.get("tiers") or ["Bronze", "Silver", "Gold", "Diamond"], "Loot" in (c.get("tags") or []))
+    except (OSError, ValueError):
+        pass
+    _card_info = info
+    return info
 
 
 def parse_log(path):
@@ -52,7 +68,8 @@ def parse_log(path):
                     if run and run["state"] == "active":
                         run["state"] = "abandoned"
                     run = {"key": None, "hero": hero, "started": ts, "state": "active", "pvp": 0,
-                           "items": [], "level": 1, "encounter": None, "appState": None, "gold_sold": 0}
+                           "items": [], "skills": [], "level": 1, "encounter": None, "appState": None,
+                           "gold_sold": 0, "pve": 0}
                     runs.append(run)
                 elif run is None:
                     continue
@@ -64,31 +81,56 @@ def parse_log(path):
                     if kind == "itm":
                         if not run["key"]:
                             run["key"] = inst
-                        known = next((i for i in run["items"] if i["inst"] == "itm_" + inst), None)
+                        full_inst = "itm_" + inst
+                        known = next((i for i in run["items"] if i["inst"] == full_inst), None)
                         if known:  # the game logs the line again when an item moves between stash and board
                             known.update(tpl=tpl, section=section, socket=int(socket), sold=False, seq=seq)
                         else:
-                            run["items"].append({"inst": "itm_" + inst, "tpl": tpl, "section": section,
-                                                 "socket": int(socket), "sold": False, "seq": seq})
+                            tiers, is_loot = card_info().get(tpl, (["Bronze", "Silver", "Gold", "Diamond"], False))
+                            same = None if is_loot else next((i for i in run["items"] if not i["sold"] and i["tpl"] == tpl), None)
+                            if same:
+                                cur = same.get("tier") or tiers[0]
+                                if cur in tiers and tiers.index(cur) < len(tiers) - 1:
+                                    same["tier"] = tiers[tiers.index(cur) + 1]
+                                    same["seq"] = seq
+                                    same.setdefault("aliases", []).append(full_inst)
+                                else:
+                                    run["items"].append({"inst": full_inst, "tpl": tpl, "section": section,
+                                                         "socket": int(socket), "sold": False, "seq": seq})
+                            else:
+                                run["items"].append({"inst": full_inst, "tpl": tpl, "section": section,
+                                                     "socket": int(socket), "sold": False, "seq": seq})
+                    elif kind == "skl" and section != "Opponent":
+                        known_skl = next((s for s in run["skills"] if s["inst"] == "skl_" + inst), None)
+                        if known_skl:
+                            known_skl.update(tpl=tpl, seq=seq)
+                        else:
+                            run["skills"].append({"inst": "skl_" + inst, "tpl": tpl, "seq": seq})
                     elif section == "Opponent":
                         run["encounter"] = tpl
                 elif "Transformed:" in line:
                     # the item becomes a new instance; what it turned into is not logged
                     for old, new in RE_TRANS.findall(line):
                         for it in run["items"]:
-                            if it["inst"] in (old, "itm_" + old):
+                            if it["inst"] in (old, "itm_" + old) or old in it.get("aliases", ()) or ("itm_" + old) in it.get("aliases", ()):
                                 it.update(inst=new, changed=True, seq=seq)
                 elif "Upgraded Card" in line:
                     m = RE_UP.search(line)
                     if m:
+                        cid = m.group(1)
                         for it in run["items"]:
-                            if it["inst"] == m.group(1):
+                            if it["inst"] == cid or cid in it.get("aliases", ()):
                                 it["tier"] = m.group(2)
+                        for sk in run["skills"]:
+                            if sk["inst"] == cid:
+                                sk["tier"] = m.group(2)
                 elif "Sold Card" in line:
                     m = RE_SOLD.search(line)
                     if m:
+                        cid = m.group(1)
+                        run["gold_sold"] += int(m.group(2))
                         for it in run["items"]:
-                            if it["inst"] == m.group(1):
+                            if it["inst"] == cid or cid in it.get("aliases", ()):
                                 it["sold"] = True
                 elif "State changed" in line:
                     m = RE_STATE.search(line)
@@ -100,6 +142,8 @@ def parse_log(path):
                         run["level"] += 1
                     if st == "PVPCombatState":
                         run["pvp"] += 1
+                    elif st == "CombatState":
+                        run["pve"] += 1
                     elif st == "EndRunVictoryState":
                         run["state"] = "victory"
                     elif st == "EndRunDefeatState":
@@ -112,7 +156,7 @@ def parse_log(path):
     return runs
 
 
-def runs_of(path):
+def runs_of(path, force=False):
     try:
         st = os.stat(path)
         with open(path, "rb") as f:  # the directory entry can lag while the game writes
@@ -120,7 +164,7 @@ def runs_of(path):
     except OSError:
         return [], None
     hit = _cache.get(path)
-    if hit and hit[0] == size and hit[1] == st.st_mtime:
+    if not force and hit and hit[0] == size and hit[1] == st.st_mtime:
         return hit[2], st.st_mtime
     runs = parse_log(path)
     _cache[path] = (size, st.st_mtime, runs)
@@ -135,16 +179,27 @@ def load_history():
         return {"runs": {}}
 
 
-def scan():
+def scan(force=False):
     """Read both logs, remember finished runs, return (current run, all runs of history)."""
     with _lock:
+        if force:
+            _cache.clear()
         hist = load_history()
-        changed, current, found = False, None, False
+        changed, current, found, prev_active = False, None, False, None
         for path in LOGS:
-            runs, mtime = runs_of(path)
+            runs, mtime = runs_of(path, force=force)
             if mtime is None:
                 continue
             found = True
+            # If the previous log ended mid-run and this log resumed the same hero, carry over its items
+            if prev_active and runs and runs[0]["hero"] == prev_active["hero"]:
+                first = runs[0]
+                seen = {i["inst"] for i in first["items"]}
+                carried = [dict(i) for i in prev_active["items"] if not i["sold"] and i["inst"] not in seen]
+                if carried:
+                    first["items"] = carried + first["items"]
+                    first["pvp"] += prev_active["pvp"]
+                    first["level"] = max(first["level"], prev_active["level"])
             for r in runs:
                 if r["state"] in ("victory", "defeat") and r["key"] not in hist["runs"]:
                     hist["runs"][r["key"]] = {
@@ -155,7 +210,8 @@ def scan():
                     }
                     changed = True
             if runs:
-                current = dict(runs[-1], source=os.path.basename(path))
+                current = dict(runs[-1], source=os.path.basename(path), logMtime=int(mtime))
+                prev_active = runs[-1] if runs[-1]["state"] == "active" else None
         if changed:
             os.makedirs(DATA, exist_ok=True)
             tmp = HISTORY + ".tmp"
@@ -182,7 +238,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        path = self.path.split("?")[0]
+        parts = self.path.split("?", 1)
+        path = parts[0]
+        force = len(parts) > 1 and "force=1" in parts[1]
         if path in STATIC:
             fp, ctype = STATIC[path]
             try:
@@ -191,10 +249,10 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 return self.send(404, b'{"error":"missing file - run build_data.py first"}')
         if path == "/api/run":
-            run, _, found = scan()
+            run, _, found = scan(force=force)
             return self.send(200, json.dumps({"run": run, "logFound": found}).encode())
         if path == "/api/history":
-            _, hist, _ = scan()
+            _, hist, _ = scan(force=force)
             runs = sorted(hist["runs"].values(), key=lambda r: (r["date"], r["started"]), reverse=True)
             return self.send(200, json.dumps({"runs": runs}).encode())
         self.send(404, b'{"error":"not found"}')
