@@ -155,7 +155,7 @@
   </aside>
   <div class="work">
     <div class="views" id="views">
-      <button data-view="shop">Shop</button><button data-view="skills">Skills</button><button data-view="enchant">Enchant</button><button data-view="stops">Where to go</button><button data-view="fights">Fights</button><button data-view="board">Board order</button><button data-view="builds">Builds</button>
+      <button data-view="shop">Shop</button><button data-view="skills">Skills</button><button data-view="enchant">Enchant</button><button data-view="stops">Where to go</button><button data-view="fights">Fights</button><button data-view="loot">Loot</button><button data-view="board">Board order</button><button data-view="builds">Builds</button>
     </div>
     <div class="view hide" data-view="shop">
   <section>
@@ -223,6 +223,15 @@
       <label class="meta">Your max health <input id="myHp" type="number" min="1" style="width:90px"></label>
     </div>
     <div id="fightList" class="rank"></div>
+  </section>
+    </div>
+    <div class="view hide" data-view="loot">
+  <section class="wide">
+    <h2>Loot check — which item should get it?</h2>
+    <p class="hint">Most loot works on your leftmost item of some kind when you sell it. Pick the loot and the helper ranks your items as its target, best for your current build first. Loot you hold is listed automatically.</p>
+    <div class="prow"><div class="picker"><input id="lootIn" placeholder="Choose a loot item…" autocomplete="off"></div><button id="clearLoot" class="hide">Clear all</button></div>
+    <div id="lootHeld" class="chips" style="margin-bottom:10px"></div>
+    <div id="lootList" class="rank"></div>
   </section>
     </div>
     <div class="view hide" data-view="board">
@@ -303,7 +312,7 @@ const GENERIC = new Set(['Damage', 'Package', 'Value', 'Cooldown', 'Quest', 'Gol
 let byId = {}, byName = {}, names = [], meta = null, encounters = {}, monsters = [], allCards = [];
 let live = null, history = [];
 const S = JSON.parse(localStorage.getItem('bzh') || '{}');
-S.stops ??= []; S.fights ??= []; S.tiers ??= {}; S.where ??= {}; S.hp ??= {}; S.skillOffers ??= []; S.hero ??= 'Vanessa'; S.follow ??= true; S.offers ??= []; S.manual ??= {}; S.removed ??= {};
+S.stops ??= []; S.fights ??= []; S.loot ??= []; S.tiers ??= {}; S.where ??= {}; S.hp ??= {}; S.skillOffers ??= []; S.hero ??= 'Vanessa'; S.follow ??= true; S.offers ??= []; S.manual ??= {}; S.removed ??= {};
 const save = () => localStorage.setItem('bzh', JSON.stringify(S));
 
 function card(name) { const l = byName[name]; if (!l) return null; return l.find(c => c.heroes.includes(S.hero)) || l[0]; }
@@ -443,7 +452,7 @@ function render() {
   for (const o of owned) box.append(chip(o.name, sell[o.name] ? 'sellit' : 'own', () => {
     if (o.manual) S.manual[key] = S.manual[key].filter(n => n !== o.name); else (S.removed[key] ??= []).push(o.inst);
     save(); render();
-  }, o.tier, [o.tier && h('span', { class: 'rar ' + o.tier, title: o.manual ? o.tier + ' rarity' : 'Rarity: ' + o.tier + '. Click to change it. The game log only shows rarity after an upgrade.', onclick: o.manual ? null : ev => { ev.stopPropagation(); const t = o.tiers, nx = t[(t.indexOf(o.tier) + 1) % t.length]; const k = runKey(); (S.tiers[k] ??= {})[o.inst] = nx; if (live) { const it = live.items.find(i => i.inst === o.inst); if (it && RANK.indexOf(it.tier) > RANK.indexOf(nx)) it.tier = null; } save(); render(); } }, o.tier[0]), o.changed && h('span', { class: 'enchtag', title: 'This item was transformed in the game; the log does not say into what. Remove it and add the new one if the name is wrong.' }, 'changed?'), sell[o.name] && h('span', { class: 'selltag' }, 'Sell')]));
+  }, o.tier, [o.tier && h('span', { class: 'rar ' + o.tier, title: o.manual ? o.tier + ' rarity' : 'Rarity: ' + o.tier + '. Click to change it. The game log only shows rarity after an upgrade.', onclick: o.manual ? null : ev => { ev.stopPropagation(); const t = o.tiers, nx = t[(t.indexOf(o.tier) + 1) % t.length]; const k = runKey(); (S.tiers[k] ??= {})[o.inst] = nx; if (live) { const it = live.items.find(i => i.inst === o.inst); if (it && RANK.indexOf(it.tier) > RANK.indexOf(nx)) it.tier = null; } save(); render(); } }, o.tier[0]), isLoot(card(o.name)) && h('span', { class: 'enchtag', title: 'Loot: sell it for its effect. See the Loot view for the best target.' }, 'Loot'), o.changed && h('span', { class: 'enchtag', title: 'This item was transformed in the game; the log does not say into what. Remove it and add the new one if the name is wrong.' }, 'changed?'), sell[o.name] && h('span', { class: 'selltag' }, 'Sell')]));
   const sellNames = Object.keys(sell);
   if (sellNames.length) box.append(h('div', { class: 'sellbox' }, h('div', { class: 'lab' }, `Sell suggestions · ${sellNames.length}`), h('ul', { class: 'why' }, sellNames.map(n => h('li', {}, h('b', {}, n), h('div', { class: 'meta' }, sell[n].join(' · ')))))));
 
@@ -484,7 +493,7 @@ function render() {
   const bestSkills = skillNames.filter(n => { const c = card(n); return c.spawn === 'Always' && (c.heroes.includes(S.hero) || c.heroes.includes('Common')); })
     .map(n => score(n, names_)).filter(r => r.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 8);
   $('skillWanted').replaceChildren(...(bestSkills.length ? bestSkills.map(r => rankCard(r, false)) : [h('span', { class: 'empty' }, 'Add your items to get skill suggestions.')]));
-  renderEnchant(); renderFightCheck(); renderBoardOrder(); if (!$('tab-monsters').classList.contains('hide')) renderMonsters();
+  renderEnchant(); renderFightCheck(); renderBoardOrder(); renderLoot(); if (!$('tab-monsters').classList.contains('hide')) renderMonsters();
   renderStatus(); renderFight(); indexEvents(); renderStops();
   document.querySelector('#views [data-view=fights]').classList.toggle('live', !$('fight').classList.contains('hide'));
   document.querySelector('#views [data-view=stops]').classList.toggle('live', !$('stopNow').classList.contains('hide'));
@@ -685,7 +694,7 @@ function pickBoard(extra) {      // best set of items that fits the board, taken
   const owned = [...ownedNames(), ...(extra || []).map(name => ({ name }))], all = owned.map(o => o.name), slots = boardSlots();
   const ck = JSON.stringify([S.hero, slots, owned.map(o => [o.name, o.tier])]); pickBoard.cache ??= new Map(); if (pickBoard.cache.has(ck)) return pickBoard.cache.get(ck);
   if (pickBoard.cache.size > 40) pickBoard.cache.clear();
-  const pool = owned.map(o => { const c = card(o.name); return c && c.type === 'Item' ? { ...c, tier: o.tier || c.tier } : null; }).filter(Boolean).map(c => {
+  const pool = owned.map(o => { const c = card(o.name); return c && c.type === 'Item' && !isLoot(c) ? { ...c, tier: o.tier || c.tier } : null; }).filter(Boolean).map(c => {
     const fx = c.fight[c.tier] || Object.values(c.fight)[0], w = WIDTH[c.size] || 1;
     const power = fx ? (fx.dmg || 0) + (fx.shield || 0) + (fx.heal || 0) + 4 * ((fx.burn || 0) + (fx.poison || 0) + (fx.regen || 0)) : 0;
     return { c, w, val: 4 + 4 * Math.max(0, RANK.indexOf(c.tier)) + score(c.name, all).pts + (fx ? 3 + 4 * Math.log10(1 + power * (fx.multi || 1) / fx.cd) : 0) };
@@ -784,6 +793,89 @@ function renderFightCheck() {
   const top = list.length > 1 && list[0].f && list[0].f.ev > (list[1].f ? list[1].f.ev : 0) && list[0].f.p >= 0.35;
   $('fightList').replaceChildren(...(list.length ? list.map((x, i) => h('div', {}, monsterCard(x.m), x.f && planEl(x.f, top && i === 0),
     h('p', {}, h('button', { onclick: () => { S.fights = S.fights.filter(id => id !== x.m.id); save(); render(); } }, 'Remove')))) : [h('span', { class: 'empty' }, 'No monsters added. Every monster on the Monsters tab also shows the win estimate.')]));
+}
+
+// ---------- loot ----------
+const LOOT_KIND = { Poison: 'poison', Regen: 'regen', Shield: 'shield', Burn: 'burn', Heal: 'heal', Freeze: 'freeze' };
+function isLoot(c) { return c && c.type === 'Item' && (c.tags.includes('Loot') || c.text.some(t => /^When you sell this, .*\b(your leftmost|your items|upgrade)\b/.test(t))); }
+function lootRule(c) {      // what selling this loot does, read from its text
+  const t = c.text.find(x => /When you sell this/.test(x)) || c.text[0] || '';
+  let m;
+  if ((m = t.match(/your leftmost (Poison|Regen|Shield|Burn|Heal|Freeze) item/))) return { t, kind: 'stat', stat: LOOT_KIND[m[1]], word: m[1] };
+  if (/your leftmost Ammo item/.test(t)) return { t, kind: 'ammo' };
+  if (/your leftmost Weapon permanently gains Lifesteal/.test(t)) return { t, kind: 'lifesteal' };
+  if (/your leftmost Weapon/.test(t)) return { t, kind: 'weapon' };
+  if (/upgrade your leftmost item/.test(t)) return { t, kind: 'upgrade' };
+  if (/transform your leftmost item/.test(t)) return { t, kind: 'transform' };
+  if (/leftmost item'?s? .*Cooldown|reduce your leftmost item's Cooldown/.test(t)) return { t, kind: 'cooldown' };
+  if (/your leftmost item permanently gains .*Crit/.test(t)) return { t, kind: 'crit' };
+  if (/your leftmost item/.test(t)) return { t, kind: 'any' };
+  if (/your items|items from other Heroes/.test(t)) return { t, kind: 'all' };
+  return { t, kind: 'none' };
+}
+function lootTargets(lootCard) {
+  const rule = lootRule(lootCard), P = pickBoard(), onBoard = new Set(P.items.map(x => x.name)), all = ownedNames().map(o => o.name);
+  if (rule.kind === 'none' || rule.kind === 'all') return { rule, rows: [] };
+  const rows = [];
+  for (const o of ownedNames()) {
+    const c = card(o.name); if (!c || c.type !== 'Item' || isLoot(c)) continue;
+    const tier = o.tier || c.tier, fx = c.fight[tier] || Object.values(c.fight)[0], why = []; let pts = 0;
+    const rate = fx ? (fx.multi || 1) / fx.cd : 0;      // uses per second
+    const power = fx ? (fx.dmg || 0) + (fx.shield || 0) + (fx.heal || 0) + 4 * ((fx.burn || 0) + (fx.poison || 0) + (fx.regen || 0)) : 0;
+    const uses = () => { pts += 20 * rate; why.push(`Used every ${fx.cd}s${(fx.multi || 1) > 1 ? ` ×${fx.multi}` : ''}, so the bonus lands often`); };
+    if (rule.kind === 'stat') {
+      const has = fx && fx[rule.stat]; if (!has && !c.hidden.includes(rule.word)) continue;
+      if (!has) { pts += 1; why.push(`Counts as a ${rule.word} item, but its ${rule.word} is not on its own cooldown`); } else uses();
+    } else if (rule.kind === 'weapon' || rule.kind === 'lifesteal') {
+      if (!c.tags.includes('Weapon')) continue;
+      if (fx && fx.dmg) { if (rule.kind === 'lifesteal') { pts += 0.5 * fx.dmg * rate; why.push(`Deals ${fx.dmg} damage every ${fx.cd}s, all of it would heal you`); } else uses(); } else { pts += 1; why.push('A Weapon, but it has no damage on its own cooldown'); }
+    } else if (rule.kind === 'ammo') {
+      if (!fx || !fx.ammo) continue;
+      pts += 10 / fx.ammo + power / 20; why.push(`Only ${fx.ammo} ammo now, so extra shots matter`);
+    } else if (rule.kind === 'crit' || rule.kind === 'cooldown') {
+      if (!fx) continue;
+      pts += power * rate; why.push(`${rule.kind === 'crit' ? 'Crit' : 'A shorter cooldown'} scales with strength: about ${Math.round(power * rate * 10) / 10} value per second`);
+    } else if (rule.kind === 'upgrade') {
+      const i = c.tiers.indexOf(tier), lootRank = RANK.indexOf(lootCard.tier);
+      if (i < 0 || i >= c.tiers.length - 1 || RANK.indexOf(tier) >= lootRank) continue;
+      const nx = c.fight[c.tiers[i + 1]], gain = nx && fx ? ((nx.dmg || 0) + (nx.shield || 0) + (nx.heal || 0) + 4 * ((nx.burn || 0) + (nx.poison || 0) + (nx.regen || 0))) * (nx.multi || 1) / nx.cd - power * rate : 0;
+      pts += 4 + Math.max(0, gain); why.push(`${tier} → ${c.tiers[i + 1]}` + (gain > 0 ? `: gains about ${Math.round(gain * 10) / 10} value per second` : ': the gain is in its text, not in a number the helper can compare'));
+    } else if (rule.kind === 'transform') {
+      const sc = score(o.name, all); pts += 30 - sc.pts - (onBoard.has(o.name) ? 15 : 0);
+      why.push(onBoard.has(o.name) ? 'On your board: transforming it is a gamble' : 'Not on your best board, so little to lose');
+    } else { pts += 1; }
+    if (rule.kind !== 'transform') {
+      if (onBoard.has(o.name)) { pts *= 1.5; why.push('On your recommended board'); } else why.push('Not on your recommended board, so the bonus would sit in the stash');
+      const sc = score(o.name, all); if (sc.tier) { pts += 3; why.push(`${sc.tier} tier for ${S.hero}: likely to stay in the build`); }
+    }
+    rows.push({ name: o.name, tier, pts: Math.round(pts * 10) / 10, why });
+  }
+  rows.sort((a, b) => b.pts - a.pts);
+  return { rule, rows: rows.filter((r, i) => rows.findIndex(x => x.name === r.name) === i) };
+}
+function renderLoot() {
+  const held = [...new Set(ownedNames().map(o => o.name))].filter(n => isLoot(card(n)));
+  $('lootHeld').replaceChildren(...(held.length ? [h('span', { class: 'meta' }, 'Loot you hold:'), ...held.map(n => chip(n, 'own'))] : []));
+  const list = [...new Set([...held, ...S.loot])];
+  $('clearLoot').classList.toggle('hide', !S.loot.length);
+  const box = $('lootList'); box.replaceChildren();
+  if (!list.length) return box.append(h('span', { class: 'empty' }, 'No loot chosen and none in your items.'));
+  for (const n of list) {
+    const c = card(n); if (!c) continue;
+    const { rule, rows } = lootTargets(c), best = rows[0];
+    const kindNote = { stat: `It goes to your leftmost ${rule.word} item: only items of that kind count, so the target just has to be left of your other ${rule.word} items.`, weapon: 'It goes to your leftmost Weapon.', lifesteal: 'It goes to your leftmost Weapon.', ammo: 'It goes to your leftmost Ammo item.', upgrade: 'It upgrades your leftmost item that is below the loot\'s own rarity.', transform: 'It replaces your leftmost item with a random one: use it on an item you would sell anyway.', crit: 'It goes to your leftmost item.', cooldown: 'It goes to your leftmost item.', any: 'It goes to your leftmost item.', all: 'It works on all your items: just sell it.', none: 'It has no target item: just sell it when you want the effect.' }[rule.kind];
+    box.append(h('div', { class: 'stop' + (best ? ' best' : '') },
+      h('div', { class: 'art', 'data-tip': n }, pic(n, 'lg')),
+      h('div', {}, h('span', { class: 'name' }, n), h('div', { class: 'meta' }, rule.t), h('div', { class: 'meta' }, kindNote)),
+      h('div', { style: 'text-align:right' }, S.loot.includes(n) && h('div', { class: 'x', onclick: () => { S.loot = S.loot.filter(x => x !== n); save(); render(); } }, 'remove')),
+      h('div', { class: 'rows' },
+        best ? [h('div', { class: 'fit on' }, h('b', {}, `Use it on ${best.name}`), h('div', { class: 'meta' }, `Put ${best.name} in the leftmost slot${rule.kind === 'stat' ? ' of its kind' : ''}, then sell ${n}.`)),
+          ...rows.slice(0, 5).map((r, i) => h('div', { class: 'ench' + (i === 0 ? ' best' : '') },
+            h('div', {}, chip(r.name, 'own', null, r.tier)),
+            h('div', { style: 'text-align:right' }, h('b', { class: 'pts' }, r.pts), h('div', { class: 'meta' }, 'score')),
+            h('ul', { class: 'why' }, r.why.map(w => h('li', {}, w)))))]
+          : (rule.kind === 'none' || rule.kind === 'all' ? null : h('div', { class: 'fit off' }, 'None of your items can take it right now.')))));
+  }
 }
 
 // ---------- board order ----------
@@ -1029,6 +1121,8 @@ async function loadHistory() { history = (await (await fetch('/api/history')).js
   $('hero').replaceChildren(...Object.keys(meta.heroes).sort().map(n => h('option', {}, n)));
   $('hero').onchange = e => { S.hero = e.target.value; S.follow = false; save(); render(); };
   $('follow').onclick = () => { S.follow = !S.follow; save(); poll().then(render); };
+  picker($('lootIn'), n => { if (!S.loot.includes(n)) S.loot.push(n); save(); render(); }, () => names.filter(n => !/DEBUG/.test(n) && byName[n].some(isLoot)), () => 'Loot');
+  $('clearLoot').onclick = () => { S.loot = []; save(); render(); };
   $('clearFights').onclick = () => { S.fights = []; save(); render(); };
   $('clearEnch').onclick = () => { S.enchItem = null; save(); render(); };
   $('clearOwned').onclick = () => { const k = runKey(); S.manual[k] = []; S.removed[k] = S.follow && live ? live.items.filter(i => !i.sold).map(i => i.inst) : []; save(); render(); };
