@@ -315,7 +315,7 @@
   </div>
   <div class="kbd-hint">
     <span><kbd>/</kbd> search</span>
-    <span><kbd>1</kbd>–<kbd>4</kbd> views</span>
+    <span><kbd>1</kbd>–<kbd>5</kbd> views</span>
   </div>
 </header>
 
@@ -345,9 +345,10 @@
   <div class="work">
     <div class="views" id="views">
       <button data-view="compare">1. Compare Item</button>
-      <button data-view="builds">2. Current Build</button>
-      <button data-view="sellers">3. Seller Items</button>
-      <button data-view="monsters">4. Monster Drops</button>
+      <button data-view="skills">2. Skill Fit</button>
+      <button data-view="builds">3. Current Build</button>
+      <button data-view="sellers">4. Seller Items</button>
+      <button data-view="monsters">5. Monster Drops</button>
     </div>
 
     <!-- 1. Compare New Item -->
@@ -365,7 +366,22 @@
       </section>
     </div>
 
-    <!-- 2. Current Build -->
+    <!-- 2. Skill Fit -->
+    <div class="view hide" data-view="skills">
+      <section>
+        <h2>Compare offered skills</h2>
+        <p class="hint">Search skills you are offered to compare how well each one fits your held items, active mechanics, and hero builds.</p>
+        <div class="prow"><div class="picker"><input id="skillIn" placeholder="Search offered skill…" autocomplete="off"></div><button id="clearSkills" class="hide">Clear</button></div>
+        <div id="skillOffers" class="rank"></div>
+      </section>
+      <section>
+        <h2>Recommended skills for your run</h2>
+        <p class="hint">Top unowned skills for your hero and current items.</p>
+        <div id="skillWanted" class="rank"></div>
+      </section>
+    </div>
+
+    <!-- 3. Current Build -->
     <div class="view hide" data-view="builds">
       <section class="wide">
         <h2>Current build progress</h2>
@@ -462,12 +478,12 @@ const GENERIC = new Set(['Damage', 'Package', 'Value', 'Cooldown', 'Quest', 'Gol
 const RANK = ['Bronze', 'Silver', 'Gold', 'Diamond', 'Legendary'];
 const TIERS = ['Bronze', 'Silver', 'Gold', 'Diamond', 'Legendary'];
 
-let byId = {}, byName = {}, names = [], meta = null, encounters = {}, monsters = [], allCards = [];
+let byId = {}, byName = {}, names = [], skillNames = [], meta = null, encounters = {}, monsters = [], allCards = [];
 let events = [], tierByDay = {}, evByKey = {}, evKeys = [];
 let live = null, history = [];
 
 const S = JSON.parse(localStorage.getItem('bzh') || '{}');
-S.stops ??= []; S.fights ??= []; S.tiers ??= {}; S.hero ??= 'Vanessa';
+S.stops ??= []; S.fights ??= []; S.skillOffers ??= []; S.tiers ??= {}; S.hero ??= 'Vanessa';
 S.follow ??= true; S.offers ??= []; S.manual ??= {}; S.removed ??= {}; S.day ??= {};
 const save = () => localStorage.setItem('bzh', JSON.stringify(S));
 
@@ -584,16 +600,30 @@ function fitCard(name, ownedObjs) {
   }
   if (bestBuild) { pts += bestBuild.p; why.push(bestBuild.text); }
 
-  // 3. Skill tag coverage
+  // 3. Skill tag & mechanic coverage
   if (c && c.type === 'Skill' && ownSet.size) {
     const items = [...ownSet].map(card).filter(x => x && x.type === 'Item' && !isLoot(x));
     if (c.tags.length) {
       const hit = items.filter(x => x.tags.some(t => c.tags.includes(t)));
       if (hit.length) {
-        pts += Math.min(18, 4.5 * hit.length);
+        pts += Math.min(20, 5 * hit.length);
         why.push(`Boosts ${hit.length} of your items (${c.tags.join(', ')}): ${hit.slice(0, 4).map(x => x.name).join(', ')}`);
       } else if (items.length) {
         why.push(`You hold no ${c.tags.join(' or ')} items for it yet`);
+      }
+    }
+    if (c.hidden.includes('DamageReference') && !c.tags.includes('Weapon')) {
+      const dmg = items.filter(x => x.tags.includes('Weapon') || x.hidden.includes('Damage'));
+      if (dmg.length) {
+        pts += Math.min(12, 3 * dmg.length);
+        why.push(`Scales with ${dmg.length} damage item${dmg.length > 1 ? 's' : ''}: ${dmg.slice(0, 4).map(x => x.name).join(', ')}`);
+      }
+    }
+    if (!c.tags.length && (c.hidden.includes('Cooldown') || c.hidden.includes('Crit'))) {
+      const active = items.filter(x => x.cooldown && x.cooldown.length);
+      if (active.length >= 2) {
+        pts += 6;
+        why.push(`Helps all ${active.length} of your active-cooldown items`);
       }
     }
   }
@@ -636,10 +666,11 @@ function fitCard(name, ownedObjs) {
   if (!why.length) why.push('No tier, build, or synergy match with your current items');
 
   pts = Math.round(pts);
+  const isSk = c && c.type === 'Skill';
   const verdict = upgrade ? { cls: 'upg', label: `Upgrade ${upgrade.from} → ${upgrade.to}` }
-    : pts >= 35 ? { cls: 'strong', label: 'Strong fit' }
-    : pts >= 18 ? { cls: 'good', label: 'Good fit' }
-    : pts >= 8 ? { cls: '', label: 'Situational' }
+    : pts >= (isSk ? 24 : 35) ? { cls: 'strong', label: 'Strong fit' }
+    : pts >= (isSk ? 12 : 18) ? { cls: 'good', label: 'Good fit' }
+    : pts >= (isSk ? 6 : 8) ? { cls: '', label: 'Situational' }
     : { cls: '', label: 'Low fit' };
 
   return { name, pts, why, tier, c, upgrade, verdict, bestBuild };
@@ -922,7 +953,24 @@ function render() {
   const want = [...pool].filter(n => !ownSet.has(n)).map(n => fitCard(n, owned)).sort((a, b) => b.pts - a.pts).slice(0, 10);
   $('wanted').replaceChildren(...want.map(r => compareCard(r, false)));
 
-  // 2. Current Build
+  // 2. Skill Fit
+  const skRanked = (S.skillOffers || []).map(n => fitCard(n, owned)).sort((a, b) => b.pts - a.pts);
+  const skBox = $('skillOffers'); skBox.replaceChildren();
+  if (!skRanked.length) skBox.append(h('span', { class: 'empty' }, 'Search offered skills above to compare which one best fits your current items.'));
+  skRanked.forEach((r, i) => skBox.append(compareCard(r, i === 0 && skRanked.length > 1 && r.pts > skRanked[1].pts && r.pts >= 10, () => {
+    S.skillOffers = S.skillOffers.filter(n => n !== r.name); save(); render();
+  })));
+  $('clearSkills').classList.toggle('hide', !skRanked.length);
+  const recSkills = skillNames
+    .filter(n => !ownSet.has(n))
+    .filter(n => { const c = card(n); return c && c.spawn === 'Always' && (c.heroes.includes(S.hero) || c.heroes.includes('Common')); })
+    .map(n => fitCard(n, owned))
+    .filter(r => r.pts >= 6)
+    .sort((a, b) => b.pts - a.pts)
+    .slice(0, 10);
+  $('skillWanted').replaceChildren(...(recSkills.length ? recSkills.map(r => compareCard(r, false)) : [h('span', { class: 'empty' }, 'Hold some items to see recommended skills for your run.')]));
+
+  // 3. Current Build
   const bb = $('builds'); bb.replaceChildren();
   const builds = meta.builds.filter(b => b.hero === S.hero).map(b => {
     const pieces = [...new Set([...b.board, ...b.core])];
@@ -1128,8 +1176,8 @@ function picker(input, onPick, src, labelFn) {
 }
 
 // ---------- navigation, shortcuts & polling ----------
-const VIEW_ORDER = ['compare', 'builds', 'sellers', 'monsters'];
-const VIEW_INPUT = { compare: 'offerIn', sellers: 'stopIn', monsters: 'fightIn' };
+const VIEW_ORDER = ['compare', 'skills', 'builds', 'sellers', 'monsters'];
+const VIEW_INPUT = { compare: 'offerIn', skills: 'skillIn', sellers: 'stopIn', monsters: 'fightIn' };
 
 function showView(v) {
   if (!VIEW_ORDER.includes(v)) v = 'compare';
@@ -1153,7 +1201,7 @@ document.addEventListener('keydown', e => {
       : !$('tab-monsters').classList.contains('hide') ? 'monSearch'
       : VIEW_INPUT[S.view] || 'ownIn';
     $(id)?.focus();
-  } else if (e.key >= '1' && e.key <= '4' && !$('tab-run').classList.contains('hide')) {
+  } else if (e.key >= '1' && e.key <= '5' && !$('tab-run').classList.contains('hide')) {
     showView(VIEW_ORDER[parseInt(e.key, 10) - 1]);
   }
 });
@@ -1197,7 +1245,9 @@ async function loadHistory(force = false) {
   for (const c of cards.cards) { byId[c.id] = c; if (c.spawn !== 'Never' && c.name) (byName[c.name] ??= []).push(c); }
   for (const c of cards.cards) if (c.name && !byName[c.name]) byName[c.name] = [c];
   names = Object.keys(byName);
+  skillNames = names.filter(n => byName[n].some(c => c.type === 'Skill'));
   S.offers = S.offers.filter(n => byName[n]);
+  S.skillOffers = (S.skillOffers || []).filter(n => byName[n]);
 
   $('hero').replaceChildren(...Object.keys(meta.heroes).sort().map(n => h('option', {}, n)));
   $('hero').onchange = e => { S.hero = e.target.value; S.follow = false; save(); render(); };
@@ -1222,6 +1272,7 @@ async function loadHistory(force = false) {
   $('clearOwned').onclick = () => { const k = runKey(); S.manual[k] = []; S.removed[k] = S.follow && live ? live.items.filter(i => !i.sold).map(i => i.inst) : []; save(); render(); };
   $('restoreOwned').onclick = () => { S.removed[runKey()] = []; save(); render(); };
   $('clearOffers').onclick = () => { S.offers = []; save(); render(); };
+  $('clearSkills').onclick = () => { S.skillOffers = []; save(); render(); };
   $('clearStops').onclick = () => { S.stops = []; save(); render(); };
   $('clearFights').onclick = () => { S.fights = []; save(); render(); };
   document.querySelectorAll('header button[data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
@@ -1241,6 +1292,7 @@ async function loadHistory(force = false) {
     save(); render();
   });
   picker($('offerIn'), n => { if (!S.offers.includes(n)) S.offers.push(n); save(); render(); });
+  picker($('skillIn'), n => { if (!S.skillOffers.includes(n)) S.skillOffers.push(n); save(); render(); }, () => skillNames, n => { const c = byName[n].find(x => x.type === 'Skill'); return c.heroes.length > 2 ? 'Common' : c.heroes.join('/'); });
   picker($('stopIn'), k => { if (!S.stops.includes(k)) S.stops.push(k); save(); render(); }, () => evKeys, n => ({ merchant: 'Merchant', trainer: 'Skill trainer', event: 'Event' })[evKind(evByKey[n])]);
   const monKey = m => `${m.name} (Lv ${m.level}, ${m.health} HP)`, monByKey = {};
   monsters.filter(m => !m.dup).forEach(m => monByKey[monKey(m)] = m);
