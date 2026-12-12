@@ -104,15 +104,68 @@ def action_value(action, attrs, want_targets=False):
     return None
 
 
+ATTR_STAT_LABEL = {
+    "DamageAmount": "Damage",
+    "ShieldApplyAmount": "Shield",
+    "BurnApplyAmount": "Burn",
+    "PoisonApplyAmount": "Poison",
+    "HealAmount": "Heal",
+    "RegenApplyAmount": "Regen",
+    "HealthRegen": "Regen",
+    "CritChance": "% Crit Chance",
+    "TempoCost": "Tempo",
+    "TempoApplyAmount": "Tempo",
+    "RageApplyAmount": "Rage",
+    "Multicast": "Multicast",
+    "AmmoMax": "Max Ammo",
+    "HealthMax": "Max Health",
+}
+
+ACTION_TYPE_STAT_LABEL = {
+    "TActionPlayerDamage": "Damage",
+    "TActionPlayerShieldApply": "Shield",
+    "TActionPlayerBurnApply": "Burn",
+    "TActionPlayerPoisonApply": "Poison",
+    "TActionPlayerHeal": "Heal",
+    "TActionPlayerRegenApply": "Regen",
+    "TActionPlayerRageApply": "Rage",
+    "TActionPlayerTempoApply": "Tempo",
+}
+
+
+def action_stat_label(action):
+    if not isinstance(action, dict):
+        return None
+    at = action.get("AttributeType")
+    if at and at in ATTR_STAT_LABEL:
+        return ATTR_STAT_LABEL[at]
+    kind = action.get("$type", "")
+    if kind in ACTION_TYPE_STAT_LABEL:
+        return ACTION_TYPE_STAT_LABEL[kind]
+    if kind == "TActionAnd":
+        for a in action.get("Actions") or []:
+            lbl = action_stat_label(a)
+            if lbl:
+                return lbl
+    return None
+
+
 def fill_text(text, card):
-    """Replace {ability.0}-style placeholders by the values per tier, e.g. 25 / 50 / 100."""
+    """Replace {ability.0}-style placeholders by the values per tier, e.g. 25 / 50 / 100 Shield."""
     tiers = tier_attrs(card)
 
     def repl(m):
-        token, after = m.group(1), text[m.end():m.end() + 8]
+        token = m.group(1)
+        before = text[:m.start()]
+        after = text[m.end():m.end() + 24]
+        parts = token.split(".")
+        want_targets = len(parts) > 2 and parts[2] == "targets"
+        stat_label = None
+        if parts[0] in ("ability", "aura") and len(parts) > 1 and not want_targets:
+            node = (card.get("Abilities" if parts[0] == "ability" else "Auras") or {}).get(parts[1]) or {}
+            stat_label = action_stat_label(node.get("Action") or {})
         vals = []
         for _, attrs in tiers:
-            parts = token.split(".")
             v = None
             if parts[0] in ("ability", "aura") and len(parts) > 1:
                 node = (card.get("Abilities" if parts[0] == "ability" else "Auras") or {}).get(parts[1]) or {}
@@ -120,7 +173,7 @@ def fill_text(text, card):
                 if len(parts) > 2 and parts[2] == "mod":
                     v = value_of(((action.get("Value") or {}).get("Modifier") or {}).get("Value"), attrs)
                 else:
-                    v = action_value(action, attrs, want_targets=len(parts) > 2 and parts[2] == "targets")
+                    v = action_value(action, attrs, want_targets=want_targets)
             else:
                 key = next((k for k in attrs if k.lower() == token.lower()), None)
                 v = attrs.get(key) if key else None
@@ -132,7 +185,27 @@ def fill_text(text, card):
         if not vals:
             return "X"
         out = vals[0] if len(set(vals)) == 1 else " / ".join(vals)
-        return out + " Tempo" if token == "TempoCost" else out
+        if token == "TempoCost":
+            return out + " Tempo"
+        # Append stat name when the game UI renders an inline stat icon next to the number
+        in_brackets = before.count("[") > before.count("]")
+        if stat_label and not in_brackets:
+            lbl_word = stat_label.lstrip("% ").split()[0]
+            after_s = after.lstrip()
+            already_after = (
+                after_s.startswith("%")
+                or re.match(
+                    r"^(?:Damage|Shield|Heal|Burn|Poison|Regen|Crit|Ammo|Max\s+Ammo|Multicast|Value|Gold|Income|Health|Max\s+Health|Cooldown|Haste|Slow|Freeze|Rage|Tempo|XP|Prestige|second|times|less|more)\b",
+                    after_s, re.I,
+                )
+            )
+            already_before = re.search(
+                rf"\b(?:{re.escape(lbl_word)}(?:\s+(?:yourself|an?\s+enemy|both\s+players|for))?|equal\s+to|by\s+a\s+factor\s+of|times|x)\s*\+?\s*$",
+                before, re.I,
+            )
+            if not already_after and not already_before:
+                out = (out + stat_label) if stat_label.startswith("%") else (out + " " + stat_label)
+        return out
 
     return re.sub(r"\{([^}]*)\}", repl, text)
 
